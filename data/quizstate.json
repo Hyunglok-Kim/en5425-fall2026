@@ -36,10 +36,14 @@
   "key": true
  },
  "w10": {
+  "quiz": true,
+  "key": true
+ },
+ "w11": {
   "quiz": false,
   "key": false
  },
- "w11": {
+ "w12": {
   "quiz": false,
   "key": false
  }

@@ -1110,9 +1110,9 @@
    "n": 12,
    "phase": "Foundation Models",
    "title": "Scaling the Pipeline: Training Engineering, Fine-Tuning, and Release",
-   "goal": "Every remaining capstone skill: efficient training at your compute ceiling, PEFT fine-tuning, ablation design, and a real HF Hub release — after this week you have 100% of the capstone skill set.",
+   "goal": "How many pretrained weights to change (LoRA and the alternatives, measured on two encoders), how to turn runs into a table you can defend — choose on validation, freeze, open the test once, seeds, one ablation — and what a release must contain: adapters, the base model pinned by its commit, the input contract, a model card and a licence.",
    "title_ko": "파이프라인 확장: Training 엔지니어링, Fine-Tuning, 릴리스",
-   "goal_ko": "capstone에 필요한 나머지 기술 전부 — compute 한도 내 효율적 학습, PEFT fine-tuning, ablation 설계, 실제 HF Hub 릴리스 — 를 익혀 이번 주로 capstone 기술 세트를 100% 갖춥니다.",
+   "goal_ko": "사전학습된 가중치를 얼마나 바꿀지(LoRA와 대안들, 두 encoder에서 측정), run들을 방어할 수 있는 표로 만드는 법 — validation에서 선택, 고정, test는 한 번, seed, ablation 하나 — 그리고 릴리스에 들어가야 할 것: adapter, commit으로 고정한 base model, 입력 계약, model card, 라이선스.",
    "date": "2026-11-30",
    "concept": [
     {
@@ -1122,18 +1122,18 @@
     },
     {
      "min": 10,
-     "topic": "LoRA: the low-rank update derived, rank and alpha, where to attach it; decoder heads for dense tasks.",
-     "topic_ko": "LoRA: low-rank 업데이트 유도, rank와 alpha, 어디에 붙이나; dense task용 decoder head"
+     "topic": "Adapting a pretrained model: five options ordered by how many weights may change; LoRA as a picture and in eleven tested lines; our measurement on two encoders (with few labels, training all weights was worst; LoRA best on Prithvi-EO-2.0); what one step costs; what five Earth-observation segmentation tasks show.",
+     "topic_ko": "사전학습 모델 적응: 바뀔 수 있는 가중치 수로 정렬한 다섯 선택지; 그림과 테스트한 11줄 코드로 보는 LoRA; 두 encoder에서의 측정(라벨이 적으면 전체 학습이 최악, Prithvi-EO-2.0에서는 LoRA가 최고); 한 step의 비용; 지구관측 segmentation 다섯 과제가 보여 주는 것."
     },
     {
      "min": 8,
-     "topic": "Freeze and seal: why every recipe is frozen before the test split is touched, and the test run once; ablation design and significance for your table.",
-     "topic_ko": "고정과 봉인: 왜 test split을 건드리기 전에 모든 레시피를 고정하고 test는 한 번만 실행하는가; 표를 위한 ablation 설계와 유의성"
+     "topic": "The final table: what choosing on the test set does to a score (measured); the freeze on Fri 4 Dec; a finished four-row table with paired intervals; how many seeds a difference needs; one ablation and one breakdown.",
+     "topic_ko": "최종 표: test에서 고르면 점수가 어떻게 부풀려지는가(측정); 12/4(금) 고정; paired 구간이 붙은 완성된 네 행 표; 차이 하나에 seed가 몇 개 필요한가; ablation 하나와 세분화 하나."
     },
     {
-     "min": 7,
-     "topic": "Release: HF Hub mechanics — adapters plus task head, exact base revision — the model card, licences for models and data.",
-     "topic_ko": "릴리스: HF Hub 사용법 — adapter + task head, 정확한 base revision — model card, 모델·데이터 라이선스"
+     "min": 5,
+     "topic": "Release: the seven parts of a release; adapters in safetensors with the base model pinned by its commit; the model card; the licences you inherit from the base model and the data.",
+     "topic_ko": "릴리스: 릴리스의 일곱 구성 요소; commit으로 base model을 고정하고 safetensors로 저장한 adapter; model card; base model과 데이터에서 물려받는 라이선스."
     },
     {
      "min": 3,
@@ -1145,13 +1145,13 @@
     "task": "Project studio (65 min): finish ≥ 3 seeds per stochastic row, validation selection and the ablation; freeze every recipe and inference setting by Fri 12/4; run the sealed test once by Sun 12/6; push the HF Hub model-card skeleton.",
     "task_ko": "프로젝트 스튜디오(65분): 확률적 행마다 seed 3개 이상, validation 선택, ablation 마무리; 12/4(금)까지 모든 레시피·추론 설정 고정; 12/6(일)까지 봉인된 test를 한 번 실행; HF Hub model card 뼈대 push.",
     "data": [
-     "Sen1Floods11 (geo rehearsal)",
-     "WeatherBench2 ERA5 Korea-region T2m patch (weather rehearsal)"
+     "EuroSAT-MS (the lecture's adaptation experiment; code in the Appendix)",
+     "your project data"
     ],
     "tools": [
-     "peft",
-     "accelerate",
-     "HF Hub",
+     "peft (optional)",
+     "safetensors",
+     "huggingface_hub",
      "W&B"
     ],
     "deliverable": "Note 12: frozen recipes (commit hash), seed table, HF Hub link. Talk 5 slides (PDF) by Sun 12/6 23:59.",
@@ -1198,7 +1198,8 @@
     "HF Hub release",
     "model cards",
     "ablation design"
-   ]
+   ],
+   "slides": true
   },
   {
    "n": 13,

@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EN5425 · Week 12 · Training Engineering, Fine-Tuning, and Release</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="deck.css">
+<script src="deck.js" defer></script>
+<script src="ink.js" defer></script>
+<script src="poll.js" defer></script>
+<style>
+/* compact video row (slide 3): small thumbnails; a playing video opens large over the slide,
+   and deck.js restores the thumbnail when the slide is left */
+.ytmini { display:flex; gap:1.4vw; margin-top:1.2vh; }
+.ytmini a.yt { flex:1; min-width:0; display:flex; gap:.8vw; align-items:center; text-decoration:none; color:inherit; }
+.ytmini .ytbox { position:relative; display:block; flex:0 0 9.5vw; }
+.ytmini .ytbox img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:6px; display:block; }
+.ytmini .play { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+.ytmini .play span { background:rgba(0,0,0,.62); color:#fff; border-radius:999px; padding:.6vh 1vh; font-size:1.7vh; line-height:1; }
+.ytmini .cap { font-size:clamp(12.5px,1.85vh,16px); line-height:1.35; color:var(--ink-2); min-width:0; }
+.ytmini .ytbox:has(iframe) { position:fixed; z-index:120; top:10vh; left:50%; transform:translateX(-50%);
+  width:min(80vw,140vh); flex:none; border-radius:10px; box-shadow:0 12px 48px rgba(0,0,0,.45); }
+</style>
+</head>
+<body>
+
+
+<!-- 1 -->
+
+<section class="slide title xl" style="background:linear-gradient(rgba(10,12,18,.52),rgba(10,12,18,.86)),url('img/fig-w12-title.jpg') center/cover no-repeat">
+  <p class="kicker" style="color:#e8a07a">EN5425 / EV4240 · Week 12 · Mon 30 Nov 2026 · the last lecture</p>
+  <h1 style="color:#f4efe5;text-shadow:0 2px 24px rgba(0,0,0,.6)">Training Engineering, Fine‑Tuning, and Release</h1>
+  <p class="big" style="color:#e8e2d8;text-shadow:0 1px 16px rgba(0,0,0,.6)">Each line is the training loss of one run: 409 runs that adapt two pretrained encoders to the same land-cover task. Blue is a linear probe, orange low-rank adaptation and last-block training, white all weights, grey the same networks started from random weights. Today: how many weights to change, how to turn runs like these into a table you can defend, and what must travel with the weights when you release them.</p>
+  <div class="foot" style="color:#cfc8bc"><span>Deep Learning Applications in Environmental Big Data · Prof. Hyunglok Kim · GIST</span><span>Image: every run of this course’s fine-tuning experiment on EuroSAT chips (Helber et al. 2019); loss on a logarithmic scale, training runs from left to right.</span></div>
+  <aside class="notes">Timing for 30 Nov: quiz 12 at 0:00 (5 min), then Talk 4 by every student (10 min + 3 min of questions each, the drawn questioner asks first, ≈ 65 min). Then this lecture, about 28 min: roadmap 1.3 · Part 1 (the spectrum, LoRA as a picture and as code, our measurement, cost, the Earth-observation evidence) 10 · Part 2 (choosing on the test set, the freeze, the finished table, seeds, one ablation and one breakdown) 8.5 · Part 3 (the seven parts, the Hub, the card, licences) 5 · the semester 1 · Talk 5 2 · studio 1. Then the 65-minute studio (slide 23). Cut order if short: the licence table (20) — say its lead sentence and point to A11; then the Earth-observation table (9) — say its headline; then the cost slide (8) — say its headline. This is the last lecture: on 7 December Dr. Budamala runs Talk 5 and the peer code review while I am at the AGU meeting, 14 December is the final talk, the release is due on the 16th. Open with the picture: these are all 409 training runs behind today's numbers, each line one run, loss falling from left to right on a logarithmic scale. Blue lines train only one linear layer on a frozen encoder; orange lines train a small part of it; white lines train everything; grey lines are the same networks without pretraining. They end at very different losses — and, as Part 1 shows, the lowest training loss is not the best test accuracy. The three questions of today follow the three things you still have to do: choose and defend your adapted row, fill the test table once, and release.</aside>
+</section>
+
+<!-- 2 -->
+
+<section class="slide xl">
+  <p class="kicker">Week 12 · after the talks</p>
+  <h2>Today: change few weights, open the test once, release more than weights</h2>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .6vh">
+    <svg viewBox="0 0 900 104" role="img" aria-label="Eight boxes joined left to right by arrows, in three parts. Part 1, adapting a pretrained model: how many weights to change; LoRA, a low-rank correction; what we measured, accuracy and cost. Part 2, the final table: freeze, then test once; the finished table; seeds and one ablation. Part 3, release: what a release contains; the model card and the licence." style="width:min(98%,1150px)">
+<g fill="var(--wash)" stroke="currentColor" stroke-width="1.4"><rect x="2" y="10" width="99" height="50" rx="8"/><rect x="224" y="10" width="99" height="50" rx="8"/><rect x="456" y="10" width="99" height="50" rx="8"/><rect x="567" y="10" width="99" height="50" rx="8"/><rect x="688" y="10" width="99" height="50" rx="8"/><rect x="799" y="10" width="99" height="50" rx="8"/></g>
+<g fill="var(--wash)" stroke="var(--accent)" stroke-width="1.8"><rect x="113" y="10" width="99" height="50" rx="8"/><rect x="345" y="10" width="99" height="50" rx="8"/></g>
+<g fill="none" stroke="currentColor" stroke-width="1.2"><path d="M101 35 H113 M212 35 H224 M323 35 H345 M444 35 H456 M555 35 H567 M666 35 H688 M787 35 H799"/></g>
+<g fill="currentColor"><path d="M107 31 L113 35 L107 39 Z" fill="currentColor"/><path d="M218 31 L224 35 L218 39 Z" fill="currentColor"/><path d="M339 31 L345 35 L339 39 Z" fill="currentColor"/><path d="M450 31 L456 35 L450 39 Z" fill="currentColor"/><path d="M561 31 L567 35 L561 39 Z" fill="currentColor"/><path d="M682 31 L688 35 L682 39 Z" fill="currentColor"/><path d="M793 31 L799 35 L793 39 Z" fill="currentColor"/></g>
+<g font-size="12.5" fill="currentColor" text-anchor="middle">
+<text x="51.5" y="31">how many</text><text x="51.5" y="45">weights?</text>
+<text x="162.5" y="31" font-weight="700" fill="var(--accent)">LoRA, a</text><text x="162.5" y="45" font-weight="700" fill="var(--accent)">low-rank fix</text>
+<text x="273.5" y="31">measured:</text><text x="273.5" y="45">accuracy, cost</text>
+<text x="394.5" y="31" font-weight="700" fill="var(--accent)">freeze, then</text><text x="394.5" y="45" font-weight="700" fill="var(--accent)">test once</text>
+<text x="505.5" y="31">the finished</text><text x="505.5" y="45">table</text>
+<text x="616.5" y="31">seeds, one</text><text x="616.5" y="45">ablation</text>
+<text x="737.5" y="31">what a release</text><text x="737.5" y="45">contains</text>
+<text x="848.5" y="31">model card,</text><text x="848.5" y="45">licence</text>
+</g>
+<g fill="none" stroke="var(--muted)" stroke-width="1"><path d="M2 70 V76 H323 V70 M345 70 V76 H666 V70 M688 70 V76 H898 V70"/></g>
+<g font-size="11.5" fill="var(--muted)" text-anchor="middle"><text x="162.5" y="93">Part 1 · adapting a pretrained model</text><text x="505.5" y="93">Part 2 · the final table</text><text x="793" y="93">Part 3 · release</text></g>
+</svg>
+  </div>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(14px,2.05vh,18.5px);line-height:1.34">
+    <tr style="border-top:1px solid var(--hairline)"><td style="padding:.35vh .6vw;vertical-align:top;white-space:nowrap;color:var(--accent);font-weight:650">1 · Adapt</td><td style="padding:.35vh .6vw"><b>adapt</b> continue training a pretrained model on your task; also called fine-tuning · <b>frozen</b> a weight that training may not change · <b>linear probe</b> frozen encoder, one trained linear layer (Week 7) · <b>LoRA</b> low-rank adaptation: a small trained correction added to a frozen weight matrix · <b>rank</b> the number of independent directions in which that correction can move the matrix · <b>decoder</b> the part that turns encoder features back into a map · <b>activations</b> the outputs each layer stores until the backward pass has used them</td></tr>
+    <tr style="border-top:1px solid var(--hairline)"><td style="padding:.35vh .6vw;vertical-align:top;white-space:nowrap;color:var(--accent);font-weight:650">2 · Table</td><td style="padding:.35vh .6vw"><b>recipe</b> everything that defines a run: data, model, optimiser, schedule, seed · <b>freeze</b> commit every recipe and setting; nothing changes afterwards · <b>sealed test</b> the split nobody scores before the freeze · <b>seed</b> the number that fixes the random start and the data order; a new seed is a repeat of the run · <b>ablation</b> the same run with one ingredient changed · <b>paired interval</b> resample the test cases, one draw for both rows (Week 11)</td></tr>
+    <tr style="border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .6vw;vertical-align:top;white-space:nowrap;color:var(--accent);font-weight:650">3 · Release</td><td style="padding:.35vh .6vw"><b>Hub</b> the Hugging Face Hub, where models are published as Git repositories · <b>safetensors</b> a weight file that holds numbers and nothing that can run · <b>revision</b> one exact state of a repository, named by its commit hash · <b>model card</b> the README of a model: what it is for, how it was tested, where it fails · <b>licence</b> what others may do with your weights</td></tr>
+  </table>
+  <p class="small" style="margin:.8vh 0 0;padding:.5vh .8vw;border-left:3px solid var(--accent);background:var(--wash)"><b style="color:var(--accent)">Talk 5 · Mon 7 Dec</b> — held-out results, with Dr. Budamala · slides by Sun 6 Dec 23:59 (slide 22)</p>
+  <div class="foot"><span>Studio straight after the lecture (slide 23) · reading: Hu et al. 2021, LoRA · code, templates and the licence table in the Appendix</span></div>
+  <aside class="notes">1.3 min. Read the chain left to right. Part 1 is this week's paper and our own measurement: how many pretrained weights should be allowed to change, what LoRA is, and what we measured — accuracy and cost. Part 2 is next Monday's table: in orange, freeze first and open the test once; then a finished table with our numbers, how many seeds a difference needs, and one ablation. Part 3 is the 16 December package: what a release contains, the model card and the licence. Table: one breath per word; most of Part 2 you already use. The one new idea in Part 1 is rank, and the picture on slide 5 explains it.</aside>
+</section>
+
+<!-- 3 -->
+
+<section class="slide section xl">
+  <p class="kicker">Part 1 · this week’s paper</p>
+  <h2>Adapting a Pretrained Model</h2>
+  <div class="cols" style="grid-template-columns:1fr 1fr 1fr;gap:1.6vw;flex:0 0 auto;margin-top:.5vh">
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">What you will see</b><br>Six slides: five ways to adapt an encoder, ordered by how many weights may change; LoRA as a picture and as ten lines of code; what we measured on two encoders; what a step costs; what five segmentation tasks say. <b>By the end:</b> choose the adapted row of your table and defend the choice.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">Why it matters here</b><br>Your release is a set of adapters, and your claim rests on the adapted row. With the few labels you have, changing every weight is often the worst choice — and LoRA does not save the memory people expect.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">Where it is used</b><br>Hu et al. 2021 introduced it for language models. TerraTorch, the toolkit for Prithvi, TerraMind, Clay and DOFA, applies it from its configuration file. Aurora uses it for its long rollouts at 0.1°, where a full update no longer fits one GPU.</p></div>
+  </div>
+  <aside class="notes">10 minutes for Part 1. Read the cards in thirty seconds. The reading is Hu et al., the LoRA paper; PANGAEA and GEO-Bench-2 are optional and you met both in Weeks 9 and 10. TerraTorch is IBM's fine-tuning toolkit, which you used in Week 10 to load Prithvi; Aurora is last week's weather model, which fine-tunes all weights on one or two steps and then trains only low-rank corrections for the long rollouts.</aside>
+</section>
+
+<!-- 4 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 1 · The choices</p>
+  <h2>Adapting means deciding how many pretrained weights may change</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Five options, from one linear layer to everything. The encoder is the same in every row; only the filled parts are trained.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .6vh">
+    <svg viewBox="0 0 900 250" role="img" aria-label="Five ways to adapt a pretrained encoder, one per row, ordered from the fewest trained weights to the most. Each row draws the patch embedding, 24 transformer blocks and the head; trained parts are filled, frozen parts are pale. Linear probe: only the head is trained, 10,250 weights, 0.003 percent of Prithvi-EO-2.0 300 M. Frozen encoder with a trained decoder: the same idea for a map output. Low-rank adaptation: a small trained pair in every block plus the head, 796,682 weights, 0.26 percent. Last block: the last block and the head, 12,608,522 weights, 4.1 percent. All weights: 303,896,586, 100 percent." style="width:min(98%,1150px)">
+<g font-size="11.5" fill="var(--muted)" text-anchor="middle"><text x="251" y="14">embed</text><text x="448.5" y="14">24 transformer blocks</text><text x="649" y="14">head</text></g>
+<path d="M270 20 V24 H627 V20" fill="none" stroke="var(--muted)" stroke-width="1"/>
+<g font-size="11.5" fill="var(--muted)" text-anchor="end"><text x="806" y="14">trained weights</text><text x="890" y="14">share</text></g>
+<text x="4" y="47" font-size="14" font-weight="700" fill="currentColor">linear probe</text>
+<text x="4" y="62" font-size="11.5" fill="var(--muted)">encoder frozen · one linear layer</text>
+<rect x="240" y="36" width="22" height="26" rx="2" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="270" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="285" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="300" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="315" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="330" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="345" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="360" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="375" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="390" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="405" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="420" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="435" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="450" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="465" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="480" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="495" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="510" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="525" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="540" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="555" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="570" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="585" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="600" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="615" y="36" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="638" y="36" width="22" height="26" rx="2" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<text x="806" y="54" font-size="14" text-anchor="end" fill="currentColor">10,250</text><text x="890" y="54" font-size="14" text-anchor="end" fill="currentColor">0.003%</text>
+<text x="4" y="90" font-size="14" font-weight="700" fill="currentColor">frozen encoder + decoder</text>
+<text x="4" y="105" font-size="11.5" fill="var(--muted)">the same idea, for a map output</text>
+<rect x="240" y="79" width="22" height="26" rx="2" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="270" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="285" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="300" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="315" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="330" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="345" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="360" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="375" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="390" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="405" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="420" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="435" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="450" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="465" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="480" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="495" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="510" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="525" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="540" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="555" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="570" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="585" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="600" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="615" y="79" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<path d="M638 84 L664 76 V108 L638 100 Z" fill="var(--accent)"/>
+<text x="806" y="97" font-size="13" text-anchor="end" fill="var(--muted)">the decoder</text>
+<text x="4" y="133" font-size="14" font-weight="700" fill="var(--accent)">low-rank adaptation (LoRA)</text>
+<text x="4" y="148" font-size="11.5" fill="var(--muted)">a small trained pair in every block</text>
+<rect x="240" y="122" width="22" height="26" rx="2" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="270" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="270" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="285" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="285" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="300" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="300" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="315" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="315" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="330" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="330" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="345" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="345" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="360" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="360" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="375" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="375" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="390" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="390" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="405" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="405" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="420" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="420" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="435" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="435" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="450" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="450" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="465" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="465" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="480" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="480" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="495" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="495" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="510" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="510" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="525" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="525" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="540" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="540" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="555" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="555" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="570" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="570" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="585" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="585" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="600" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="600" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="615" y="122" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="615" y="122" width="12" height="8" rx="1.5" fill="var(--accent)"/>
+<rect x="638" y="122" width="22" height="26" rx="2" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<text x="806" y="140" font-size="14" text-anchor="end" font-weight="700" fill="var(--accent)">796,682</text><text x="890" y="140" font-size="14" text-anchor="end" font-weight="700" fill="var(--accent)">0.26%</text>
+<text x="4" y="176" font-size="14" font-weight="700" fill="currentColor">last block</text>
+<text x="4" y="191" font-size="11.5" fill="var(--muted)">only the end of the encoder moves</text>
+<rect x="240" y="165" width="22" height="26" rx="2" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="270" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="285" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="300" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="315" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="330" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="345" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="360" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="375" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="390" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="405" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="420" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="435" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="450" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="465" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="480" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="495" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="510" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="525" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="540" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="555" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="570" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="585" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="600" y="165" width="12" height="26" rx="1.5" fill="var(--wash)" stroke="var(--muted)" stroke-width=".8"/>
+<rect x="615" y="165" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="638" y="165" width="22" height="26" rx="2" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<text x="806" y="183" font-size="14" text-anchor="end" fill="currentColor">12,608,522</text><text x="890" y="183" font-size="14" text-anchor="end" fill="currentColor">4.1%</text>
+<text x="4" y="219" font-size="14" font-weight="700" fill="currentColor">all weights</text>
+<text x="4" y="234" font-size="11.5" fill="var(--muted)">full fine-tuning</text>
+<rect x="240" y="208" width="22" height="26" rx="2" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="270" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="285" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="300" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="315" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="330" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="345" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="360" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="375" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="390" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="405" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="420" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="435" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="450" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="465" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="480" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="495" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="510" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="525" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="540" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="555" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="570" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="585" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="600" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="615" y="208" width="12" height="26" rx="1.5" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<rect x="638" y="208" width="22" height="26" rx="2" fill="var(--accent)" stroke="var(--accent)" stroke-width=".8"/>
+<text x="806" y="226" font-size="14" text-anchor="end" fill="currentColor">303,896,586</text><text x="890" y="226" font-size="14" text-anchor="end" fill="currentColor">100%</text>
+</svg>
+  </div>
+  <ul class="small">
+    <li>The probe of Week 7 moves nothing in the encoder; full fine-tuning moves all 304 million weights.</li>
+    <li>In between, most of the encoder stays frozen: <span class="accent">LoRA trains 0.26% of this model</span>, the last block 4.1%.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>encoder</b> — the pretrained network that turns an image into features · <b>head</b> — the small layer that turns features into your output: a class, a value, or, through a decoder, a map</span>
+  </div>
+  <div class="foot"><span>Prithvi-EO-2.0 (300 M) with a ten-class head, as in our experiment (slide 7) · other ways to change few weights: A5</span></div>
+  <aside class="notes">1.5 min. One question organises everything in Part 1: how many of the pretrained weights do you allow to change? Read the rows top to bottom; filled is trained, pale is frozen. Row one, the linear probe from Week 7: the encoder is untouched and one linear layer is fitted — ten thousand numbers on a model of three hundred million. Row two is the same idea when the output is a map: the encoder stays frozen and a decoder is trained on its features. Row three is today's paper: every block keeps its pretrained weights and gets a small trained pair of matrices beside it — about 0.8 million numbers, a quarter of a percent. Row four trains only the last block and the head. Row five trains everything. The two ends carry opposite risks: the probe cannot adapt the features at all; full fine-tuning can adapt anything, and with a few hundred labels it can also destroy what a million pretraining images taught. The usual protection for full fine-tuning is a small learning rate that shrinks from the output towards the input — layer-wise decay, on A5. The rest of Part 1 asks which row wins, and we measured it.</aside>
+</section>
+
+<!-- 5 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 1 · This week’s paper</p>
+  <h2>LoRA: leave the weight matrix alone, train a thin correction beside it</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Low-rank adaptation (Hu et al. 2021): the layer still computes W₀x, plus a correction built from two small matrices.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .6vh">
+    <svg viewBox="0 0 900 206" role="img" aria-label="Left: the output h equals W zero times x plus alpha over r times B times A times x. W zero is a large square matrix, d by k, frozen. B is a tall thin matrix, d by r, trained, zero at the start. A is a wide thin matrix, r by k, trained, random at the start. Right, highlighted, to scale for d and k of 1,024 and r of 8: W zero has 1,048,576 numbers, frozen; B and A together have 16,384, trained, 1.6 percent of W zero; drawn to scale, B and A are thin lines beside the square." style="width:min(98%,1150px)">
+<text x="4" y="112" font-size="20" fill="currentColor" font-style="italic">h</text><text x="22" y="112" font-size="20" fill="currentColor">=</text>
+<rect x="46" y="42" width="130" height="130" rx="4" fill="var(--wash)" stroke="currentColor" stroke-width="1.4"/>
+<text x="111" y="114" font-size="22" fill="currentColor" text-anchor="middle" font-style="italic">W<tspan font-size="14" dy="5">0</tspan></text>
+<text x="111" y="190" font-size="12.5" fill="var(--muted)" text-anchor="middle">d × k · pretrained, frozen</text>
+<rect x="184" y="42" width="11" height="130" rx="2" fill="var(--wash)" stroke="currentColor" stroke-width="1"/>
+<text x="189.5" y="190" font-size="13" fill="currentColor" text-anchor="middle" font-style="italic">x</text>
+<text x="216" y="114" font-size="24" fill="currentColor" text-anchor="middle">+</text>
+<text x="252" y="113" font-size="17" fill="currentColor" text-anchor="middle">α/r</text>
+<rect x="278" y="42" width="24" height="130" rx="2" fill="var(--accent)"/>
+<text x="290" y="114" font-size="17" fill="var(--page)" text-anchor="middle" font-style="italic" font-weight="700">B</text>
+<text x="290" y="34" font-size="12.5" fill="var(--accent)" text-anchor="middle" font-weight="700">trained · zero at the start</text>
+<text x="290" y="190" font-size="12.5" fill="var(--muted)" text-anchor="middle">d × r</text>
+<rect x="310" y="95" width="130" height="24" rx="2" fill="var(--accent)" fill-opacity=".62"/>
+<text x="375" y="113" font-size="17" fill="var(--page)" text-anchor="middle" font-style="italic" font-weight="700">A</text>
+<text x="375" y="86" font-size="12.5" fill="var(--accent)" text-anchor="middle" font-weight="700">random at the start</text>
+<text x="375" y="136" font-size="12.5" fill="var(--muted)" text-anchor="middle">r × k</text>
+<rect x="448" y="42" width="11" height="130" rx="2" fill="var(--wash)" stroke="currentColor" stroke-width="1"/>
+<text x="453.5" y="190" font-size="13" fill="currentColor" text-anchor="middle" font-style="italic">x</text>
+<rect x="500" y="20" width="396" height="172" rx="10" fill="var(--accent)" opacity=".12"/>
+<rect x="500" y="20" width="396" height="172" rx="10" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<text x="516" y="44" font-size="15" font-weight="700" fill="var(--accent)">to scale: d = k = 1,024 and r = 8</text>
+<rect x="516" y="58" width="96" height="96" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="564" y="112" font-size="16" fill="currentColor" text-anchor="middle" font-style="italic">W<tspan font-size="11" dy="4">0</tspan></text>
+<path d="M619 58 V154" stroke="var(--accent)" stroke-width="1.6"/><path d="M516 161 H612" stroke="var(--accent)" stroke-width="1.6"/>
+<text x="624" y="70" font-size="12.5" fill="var(--accent)" font-style="italic">B</text><text x="508" y="180" font-size="12.5" fill="var(--accent)" font-style="italic">A</text>
+<g font-size="13.5" fill="currentColor"><text x="648" y="80"><tspan font-style="italic">W</tspan><tspan font-size="10" dy="3">0</tspan><tspan dy="-3">: 1,048,576 numbers,</tspan></text><text x="648" y="98">frozen</text><text x="648" y="126"><tspan font-style="italic">B</tspan> and <tspan font-style="italic">A</tspan>: 16,384 numbers,</text><text x="648" y="144">trained — <tspan font-weight="700" fill="var(--accent)">1.6% of it</tspan></text></g>
+<text x="648" y="176" font-size="12.5" fill="var(--muted)">B and A drawn at their true width</text>
+</svg>
+  </div>
+  <ul class="small">
+    <li><b>B starts at zero</b>, so the first forward pass is the pretrained model exactly; training then moves only B and A. The factor α/r sets the size of the correction (ours: α = 16, r = 8).</li>
+    <li>After training, add (α/r)·BA into W₀ once: <span class="accent">one ordinary matrix again, no extra cost when the model runs</span> — and the file for your task holds only B, A and the head.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>rank r</b> — the correction BA can move W₀ in only r independent directions: 8 here, out of 1,024 · <b>d × k</b> — outputs × inputs of the layer</span>
+  </div>
+  <div class="foot"><span>Hu et al. 2021 (arXiv 2106.09685), §4.1 · where to attach it: the query and value projections of every attention layer (Week 6) · the paper’s own numbers: A5</span></div>
+  <aside class="notes">2 min. This is the reading in one picture. A linear layer multiplies its input x by a weight matrix; call the pretrained one W-zero. Full fine-tuning would change all d times k numbers of it. LoRA freezes W-zero and adds a correction that is the product of two small matrices: B, tall and thin, d by r; and A, wide and thin, r by k. The product B A has the same shape as W-zero, but it can only move it in r independent directions — that is what rank r means. The orange box draws it to scale for one of Prithvi's projections: a 1,024 by 1,024 matrix holds about a million numbers; B and A at rank 8 hold sixteen thousand, 1.6 percent. First bullet: B starts at zero and A at random values, so B times A is zero and the adapted model is exactly the pretrained one at step zero — training starts from the pretrained model and moves away only as far as the data push it. Alpha over r is a constant scale; the paper sets alpha to the first r it tries and does not tune it, we used 16 and 8. Second bullet, the property that made the method popular: after training you add the scaled product into W-zero once. The result is an ordinary matrix of the original shape, so the adapted model costs nothing extra to run — an adapter layer inserted in every block would. And the file for one task holds only the small matrices and the head: megabytes instead of a gigabyte. Where to attach it: the paper adapts the query and value projections of every attention layer and freezes the rest; that is what our runs do.</aside>
+</section>
+
+<!-- 6 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 1 · LoRA in code · run on this Mac</p>
+  <h2>LoRA in eleven lines, and two checks that take a minute</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Freeze the encoder, wrap the layers you choose, then check that step 0 changed nothing.</p>
+<pre style="flex:0 0 auto;font-size:clamp(11px,1.68vh,14.5px);line-height:1.38;margin:0 0 .9vh;padding:.8vh 1vw;background:var(--surface);border-radius:8px"><code>class LoRALinear(nn.Module):
+    def __init__(self, base, r=8, alpha=16):
+        super().__init__()
+        self.base = base.requires_grad_(False)                    # the pretrained nn.Linear: frozen
+        self.A = nn.Parameter(torch.empty(r, base.in_features))
+        nn.init.kaiming_uniform_(self.A, a=5 ** 0.5)              # A: random, as a Linear layer starts
+        self.B = nn.Parameter(torch.zeros(base.out_features, r))  # B: zero, so step 0 changes nothing
+        self.scale = alpha / r
+
+    def forward(self, x):
+        return self.base(x) + self.scale * (x @ self.A.T @ self.B.T)
+
+for p in vit.parameters():
+    p.requires_grad_(False)                                   # freeze the whole encoder
+for blk in vit.blocks:                                        # then wrap each block's attention projection
+    blk.attn.qkv = LoRALinear(blk.attn.qkv, r, alpha)</code></pre>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13.5px,2.0vh,18px);line-height:1.36">
+    <tr style="border-top:1px solid var(--hairline)"><td style="padding:.3vh .6vw;white-space:nowrap"><b class="accent">Check 1</b> · step 0</td><td style="padding:.3vh .6vw">features of the wrapped model = features of the frozen model, bit for bit (largest difference 0)</td></tr>
+    <tr style="border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline)"><td style="padding:.3vh .6vw;white-space:nowrap"><b class="accent">Check 2</b> · merge</td><td style="padding:.3vh .6vw">after 100 steps, fold B·A into W₀: no logit moves by more than 0.00005, and 0 of 800 predictions change</td></tr>
+  </table>
+  <div class="gloss">
+    <span><b>logit</b> — the model’s raw score for a class, before softmax · <b>qkv</b> — the layer that computes queries, keys and values in one multiplication (Week 6)</span>
+  </div>
+  <div class="foot"><span>Prithvi-EO-2.0 (300 M), 64-pixel chips, PyTorch 2.15: 786,432 trained numbers, 0.26% of the encoder · the peft library does the same in three lines, and merge(): A4 · snippets/lora.py</span></div>
+  <aside class="notes">1.5 min. The picture as code. The class wraps one pretrained linear layer: it freezes it, creates A with random values and B with zeros, and in the forward pass adds the scaled correction to the layer's own output. Eleven lines. Below it, how to use it: freeze every parameter of the encoder, then replace each block's projection by the wrapped one. Only A and B — and your new head — have requires_grad, so that is what you hand to the optimiser. Now the two checks, which you should run before any training, because a wrong wrapper trains happily and gives a wrong model. Check one: before the first step, the wrapped model must return exactly what the frozen model returns — here the difference is zero, bit for bit, because B is zero. If it is not zero, your wrapper changes the model. Check two: train a little, then merge the correction into the weight and compare outputs before and after merging — here no logit moves by more than five hundred-thousandths on logits up to nine, and none of 800 predictions changes; the base weights themselves were untouched during training. One honest detail, in the foot and on A7: Prithvi computes query, key and value with one fused layer, and this short version wraps the whole fused layer; our measured runs correct only its query and value rows, as the paper does. The number of trained weights is the same. With the peft library the wrapping is three lines — card A4 — but you must still tell it which layers, so print your model and read the names.</aside>
+</section>
+
+<!-- 7 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 1 · Measured for this course</p>
+  <h2>With few labels, changing every weight was the worst way to adapt — on both encoders</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Four ways to adapt at 100, 400 and 3,200 labeled chips; every setting chosen on validation, the test opened once.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .4vh"><img src="img/fig-w12-results.png" alt="Two panels of test accuracy against the number of labeled chips, 100, 400 and 3,200. Left, the small encoder of Week 7 with 0.9 million weights: training the last block is best at every size, 78.8, 87.3 and 94.2 percent; LoRA gives 73.6, 86.2 and 93.4; all weights 70.3, 81.6 and 92.2, the lowest of the four pretrained methods at 100 and 400 labels; the linear probe 75.5, 85.1 and 89.2; the same network from a random start 66.6, 80.3 and 90.9. Right, Prithvi-EO-2.0 with 300 million weights: LoRA is best at every size, 87.4, 93.8 and 97.7 percent; the last block 85.4, 91.5 and 95.9; the linear probe 84.1, 91.0 and 93.8; all weights 79.7, 90.6 and 97.2, below the frozen probe at 100 labels; the random start 62.7, 73.0 and 81.0." style="width:min(100%,1180px);max-height:39vh;object-fit:contain"></div>
+  <ul class="small">
+    <li>Prithvi-EO-2.0: <span class="accent">LoRA is best at every size</span>; with 100 labels, all weights (79.7) fall below the frozen probe (84.1).</li>
+    <li>On the small encoder the last block wins instead. <b>Which restriction is best depends on the model: compare on yours.</b></li>
+  </ul>
+  <div class="gloss">
+    <span><b>random start</b> — the same network trained on the same labels without pretraining: the row that shows what pretraining bought, 17 to 25 points for Prithvi here</span>
+  </div>
+  <div class="foot"><span>EuroSAT chips, 64 px · mean of 3 draws, bars lowest to highest · Prithvi from random weights at 3,200 labels: one run · protocol: A7</span></div>
+  <aside class="notes">2 min. The experiment behind the title picture. Two pretrained encoders: the small masked autoencoder you built in Week 7, 0.9 million weights, and Prithvi-EO-2.0 with 300 million. Four ways to adapt each — probe, LoRA at rank 8 on query and value, last block only, all weights — and the same network from random weights as the control. Three sizes of the labeled set, three draws of each, learning rate and stopping point chosen on 800 validation chips, and the 1,000 test chips scored once per cell. Right panel first, Prithvi. Orange is LoRA: best at every size, 87, 94 and 98 percent, training a quarter of a percent of the model. Black is all weights: with 100 labels it is the worst pretrained method, more than four points below the blue probe whose encoder never moved; with 400 it is level with the probe; only with 3,200 labels does it catch up with LoRA. Grey dashed is the same 300-million-weight network without pretraining: 63, 73, 81. So pretraining is worth 17 to 25 points here, and that row is what lets us say so. Left panel, the small encoder: same story at the left edge — all weights is last of the four pretrained methods at 100 and at 400 labels — but the winner changes: the last block, not LoRA. Three conclusions. One: training more weights is not better; with few labels an unrestricted change does harm. Two: a restricted change beat both extremes on both encoders, but which restriction is best depends on the model, so a result published for another model does not choose for you. Three, the limits, on A7: one task, one dataset of small chips, three draws, a short schedule — in a third of the runs the last validation point was still the best, so longer training could move some numbers, most of all full fine-tuning with few labels.</aside>
+</section>
+
+<!-- 8 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 1 · What a step costs · measured</p>
+  <h2>LoRA is not the memory saver — recomputing activations and accumulating are</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">One training step of Prithvi-EO-2.0 (300 M) on 32 chips of 224 pixels, run seven ways. Most of the memory is activations.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .4vh"><img src="img/fig-w12-cost.png" alt="Two bar charts for seven settings. Left, peak memory held by tensors in one step, in GiB, with the part taken by weights and optimizer state drawn darker: frozen encoder plus head 1.4, 90 percent less than all weights; LoRA rank 8 12.4, 16 percent less; all weights 14.6, of which 3.4 are weights and optimizer state; all weights with activations recomputed 5.0, 66 percent less; all weights with four micro-batches of eight chips accumulated 7.4, 50 percent less; all weights with float16 12.0, 18 percent less; with bfloat16 12.0, 18 percent less. Right, seconds per optimizer step: 0.27, 0.70, 0.96, 1.19, 1.05, 1.05 and 1.54; relative to all weights that is 72 percent less, 28 percent less, then 23, 9, 9 and 61 percent more." style="width:min(100%,1180px);max-height:36vh;object-fit:contain"></div>
+  <ul class="small">
+    <li>LoRA still stores every layer’s activations: <span class="accent">16% less memory, 28% less time</span> — choose it for accuracy, not cost.</li>
+    <li>If a run does not fit: recompute activations (−66% memory, +23% time) or accumulate 4 × 8 chips (−50%, +9%). Sixteen-bit arithmetic saved 18% here and no time: measure on your GPU.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>recompute activations</b> — gradient checkpointing: keep only each block’s input and redo its forward pass during backward · <b>accumulate</b> — add up the gradients of K small batches, then take one optimiser step</span>
+  </div>
+  <div class="foot"><span>Apple M2 Ultra, PyTorch 2.15 · PyTorch’s recipe reports 2–3× from float16 on GPUs with 16-bit matrix units, such as a T4 · code: A1</span></div>
+  <aside class="notes">1.5 min. What each choice costs, measured on one step of full-size Prithvi: batch 32 at 224 pixels. Left, peak memory; right, seconds per step; the bold row, all weights in 32 bits, is the reference. First read the reference bar: 14.6 gibibytes, of which the dark part — weights, gradients' home and the optimiser's two numbers per weight — is 3.4. Everything else, about ten gibibytes, is activations: each layer's outputs, kept until the backward pass has used them. That is the fact to remember: at these model sizes, memory is activations. Now LoRA, second row. It removes the gradients and optimiser state of the frozen weights — the dark part shrinks — but the gradient still has to travel through every layer to reach the corrections in the first block, so every activation is still stored: 12.4 gibibytes, 16 percent less, and 28 percent less time. The paper's famous savings are for a 175-billion-weight model, where the optimiser state dominates. So for our models LoRA is an accuracy tool, not a memory tool. The freezing that really saves is the top row: a frozen encoder, a tenth of the memory, and you can compute the features once. Second bullet, the switches that do save memory. Recomputing activations — gradient checkpointing — keeps only each block's input and redoes the forward pass during backward: two thirds less memory for 23 percent more time. Accumulating four micro-batches of eight: half the memory, 9 percent more time, and the same gradient to seven digits — but only because Prithvi has no batch normalisation. And sixteen-bit arithmetic, which Week 7 introduced: on this Mac it saved 18 percent, not half — the weights, the optimiser and part of the activations stay in 32 bits — and no time at all. On your T4, which has hardware for 16-bit matrix products, expect a real speed-up. The lesson is the last three words: measure on your GPU. All seven numbers took a few minutes to measure and none could have been predicted.</aside>
+</section>
+
+<!-- 9 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 1 · Measured by others · five segmentation tasks</p>
+  <h2>On Earth-observation maps LoRA matches full fine-tuning — and a plain U-Net is two points behind</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Marti-Escofet et al. 2025: three foundation models, five segmentation datasets, a learning-rate search and five seeds per cell.</p>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(14px,2.15vh,19.5px);line-height:1.4">
+    <tr style="border-top:1px solid var(--hairline);border-bottom:1.5px solid currentColor;text-align:left"><th style="padding:.4vh .6vw">mean mIoU (%), linear decoder</th><th style="padding:.4vh .6vw">frozen</th><th style="padding:.4vh .6vw">prompt tuning</th><th style="padding:.4vh .6vw">adapter</th><th style="padding:.4vh .6vw;color:var(--accent)">LoRA</th><th style="padding:.4vh .6vw">all weights</th></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .6vw">Prithvi-EO-2.0 (300 M)</td><td style="padding:.4vh .6vw">51.6</td><td style="padding:.4vh .6vw">64.2</td><td style="padding:.4vh .6vw">65.8</td><td style="padding:.4vh .6vw"><b class="accent">68.0</b></td><td style="padding:.4vh .6vw">68.1</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .6vw">Clay v1</td><td style="padding:.4vh .6vw">52.8</td><td style="padding:.4vh .6vw">56.5</td><td style="padding:.4vh .6vw">not run</td><td style="padding:.4vh .6vw"><b class="accent">64.8</b></td><td style="padding:.4vh .6vw">66.6</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .6vw">Prithvi-EO-1.0</td><td style="padding:.4vh .6vw">50.1</td><td style="padding:.4vh .6vw">52.6</td><td style="padding:.4vh .6vw">63.2</td><td style="padding:.4vh .6vw"><b class="accent">58.8</b></td><td style="padding:.4vh .6vw">64.0</td></tr>
+    <tr style="background:var(--surface)"><td colspan="5" style="padding:.5vh .6vw;border-left:4px solid var(--accent)"><b class="accent">a U-Net trained from scratch on the same tasks, no pretraining</b></td><td style="padding:.5vh .6vw"><b class="accent">66.3</b></td></tr>
+  </table>
+  <ul class="small" style="margin-top:1.1vh">
+    <li>A frozen encoder with a linear decoder loses 14 to 17 points: enough for mapping water, not for crop types. For a map the decoder matters: U-Net-style decoders ranked in the top two for every encoder.</li>
+    <li>On a flood in a region absent from training, LoRA beat full fine-tuning by 5.5 points: <span class="accent">staying close to the pretrained model helped where the data shifted.</span></li>
+  </ul>
+  <div class="gloss">
+    <span><b>mIoU</b> — mean intersection over union: the overlap of predicted and true area, averaged over classes (Week 4) · <b>prompt tuning</b> — learnable tokens added to the frozen network’s input · <b>adapter</b> — a small trained layer inserted in each block</span>
+  </div>
+  <div class="foot"><span>Marti-Escofet et al. 2025, “Fine-Tune Smarter, Not Harder” (ECML PKDD) · the flood: Sen1Floods11, Bolivia held out, 87.6 vs 82.1 · memory and decoders: A5, A6</span></div>
+  <aside class="notes">1.5 min. What others measured on the kind of task most of you have: maps. Marti-Escofet and colleagues took three Earth foundation models, five segmentation datasets — floods, burn scars, land cover, two crop tasks — searched the learning rate for every cell and ran five seeds. The table is mean intersection over union. Read the top row, Prithvi-EO-2.0: frozen with a linear decoder 51.6; prompt tuning 64; adapters 66; LoRA 68.0; all weights 68.1. LoRA equals full fine-tuning. On Clay it is two points behind; on the older Prithvi five behind, and there the adapter is better — again, the best restriction depends on the model. Now the highlighted row, the one most papers put in a footnote: a U-Net trained from scratch on the same tasks scores 66.3 — two points behind the best adapted foundation model, level with the second, ahead of the third. That is the supervised row of your table, and it is why it must be tuned to win. First bullet: freezing costs 14 to 17 points here with a linear decoder; the authors say frozen is viable for simple tasks such as water mapping and not for crop types. And the decoder matters as much as the adaptation: with full fine-tuning, a U-Net-style decoder was in the top two for every encoder, and the linear decoder was judged unsuitable for applications — details on A6. Second bullet, the most interesting result for hydrology: on the Bolivia flood, a region held out of training, the LoRA version of Prithvi scored 87.6 against 82.1 for full fine-tuning, while the two were equal in the regions seen in training. A low-rank correction cannot move the model far from its pretrained state, and under a shift in the data that restraint helped. One dataset is not a rule, but it points the same way as our 100-label result.</aside>
+</section>
+
+<!-- 10 -->
+
+<section class="slide section xl">
+  <p class="kicker">Part 2 · for your Talk 5</p>
+  <h2>The Final Table</h2>
+  <div class="cols" style="grid-template-columns:1fr 1fr 1fr;gap:1.6vw;flex:0 0 auto;margin-top:.5vh">
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">What you will see</b><br>Five slides: what choosing on the test set does to a score, measured; the freeze on Friday; a finished four-row table with our own numbers; how many seeds a difference needs; one ablation and one breakdown. <b>By the end:</b> you can fill the table of 7 Dec.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">Why it matters here</b><br>Next Monday you show test numbers for the first time, in a session run by Dr. Budamala. The table has to stand on its own: every choice made before the test, every difference with an interval.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">Where it is used</b><br>The Prithvi-EO-2.0 paper gave every model ten tuning trials and ten seeds; GEO-Bench-2 allows at most sixteen trials per model. Three studies of 2018 to 2021 on run-to-run variation are why reviewers now ask for this.</p></div>
+  </div>
+  <aside class="notes">8.5 minutes for Part 2. Read the cards in thirty seconds. This part is the lecture version of what Talk 5 asks for: card by card it follows the five items on slide 22. The three studies on the right card are Henderson 2018, Bouthillier 2021 and Agarwal 2021; they are on slide 14.</aside>
+</section>
+
+<!-- 11 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 2 · Why the test is sealed · measured</p>
+  <h2>Choose your checkpoint on the test set and the score rises — on new chips it does not</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">We re-ran the 400-label cells and kept every checkpoint’s answers on 3,800 chips that took no part in any choice.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .4vh"><img src="img/fig-w12-peek.png" alt="Reported accuracy minus the accuracy of the same checkpoint on new chips, in points, against the size of the test set from 100 to 2,000 chips. Choosing the best of all checkpoints on the test set overstates the accuracy by 2.9 points with 100 test chips, 1.8 with 200, 0.9 with 500, 0.5 with 1,000 and 0.3 with 2,000. Choosing only among the finished runs, one per learning rate, overstates it by about half as much, 1.4 points at 100 chips. The checkpoint chosen on validation is not overstated at any size, 0.0. A dashed line marks, for scale, how much LoRA beats the frozen probe by in our table, +2.7 points." style="width:min(100%,1180px);max-height:37vh;object-fit:contain"></div>
+  <ul class="small">
+    <li>Best of 30 to 50 checkpoints on 100 test chips: <span class="accent">2.9 points too high</span>; on 1,000 chips 0.5; chosen on validation, 0.</li>
+    <li>More than LoRA’s whole lead over the probe (+2.7) — and worst for small test sets: a few basins, one flood.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>checkpoint</b> — the weights at one point of training: here every tenth of each run · <b>new chips</b> — held-out chips not in the draw</span>
+  </div>
+  <div class="foot"><span>65 cells at 400 labels, both encoders and every row · test sets drawn class-balanced from 3,800 held-out chips, 2,000 draws per cell</span></div>
+  <aside class="notes">1.8 min. Why the test stays sealed until Friday, in numbers. Each training run in our experiment was evaluated ten times, and we tried three to five learning rates, so every cell has 30 to 50 checkpoints to choose from. The protocol chooses on validation. Here we asked: what if you had chosen on the test set instead? We re-ran the 400-label cells and kept every checkpoint's predictions on 3,800 chips that took no part in any choice — the 1,000 test chips and the 2,800 pool chips that seed never trained on. Then, many times over: draw a test set of a given size from those chips, pick the checkpoint that scores best on it, and compare the score it reports with its score on the chips that were not drawn — the honest number. Orange: choosing the best of all checkpoints on a test set of 100 chips reports 2.9 points more than the truth; with 1,000 chips, 0.5. Light orange: even if you only compare finished runs — one per learning rate — it is still about half that. Black: the checkpoint chosen on validation reports what it gets on new chips; no bias at any size. The blue dashed line is for scale: +2.7 points is the entire lead of LoRA over the frozen probe in our table. So a peek can produce a difference the size of a real result. And it is worst for small test sets: if your test is a few basins or one flood event, you are on the left side of this plot. The same per-chip predictions are what the table two slides on is built from.</aside>
+</section>
+
+<!-- 12 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 2 · The freeze</p>
+  <h2>Friday 4 Dec: freeze every choice, then open the test once</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Every choice made after you have seen a test number is a choice made on the test set.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .6vh">
+    <svg viewBox="0 0 900 196" role="img" aria-label="A time line from Monday 30 November to Wednesday 16 December. Until Friday 4 December: validation only; finish the seeds and the ablation and choose every setting. Friday 4 December, highlighted: freeze, one commit that fixes the recipes, the seed count, the ablation and the inference settings. Then the test is opened once, for all rows and seeds, by Sunday 6 December. After the test: dated corrections only, every affected comparison rerun, new analyses labelled exploratory. Monday 7 December: Talk 5 and the peer review. Monday 14 December: the final talk. Wednesday 16 December: the release." style="width:min(98%,1150px)">
+<rect x="40" y="34" width="282" height="78" rx="8" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<g font-size="13.5" fill="currentColor"><text x="56" y="58" font-size="15" font-weight="700">validation only</text><text x="56" y="80">finish the seeds and the ablation;</text><text x="56" y="98">choose every setting here</text></g>
+<rect x="338" y="34" width="132" height="78" rx="8" fill="var(--accent)" opacity=".14"/>
+<rect x="338" y="34" width="132" height="78" rx="8" fill="none" stroke="var(--accent)" stroke-width="2"/>
+<g font-size="13.5" fill="currentColor"><text x="352" y="58" font-size="15" font-weight="700" fill="var(--accent)">test: once</text><text x="352" y="80">all rows,</text><text x="352" y="98">all seeds</text></g>
+<rect x="478" y="34" width="402" height="78" rx="8" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5 4"/>
+<g font-size="13.5" fill="currentColor"><text x="492" y="58" font-size="15" font-weight="700">after the test</text><text x="492" y="80">corrections are dated, and every comparison they</text><text x="492" y="98">touch is rerun; new analyses are labelled exploratory</text></g>
+<path d="M20 132 H884" stroke="currentColor" stroke-width="1.6"/><path d="M884 128 L890 132 L884 136 Z" fill="currentColor"/>
+<path d="M330 14 V140" stroke="var(--accent)" stroke-width="2.4"/>
+<text x="322" y="24" font-size="15" font-weight="700" fill="var(--accent)" text-anchor="end">FREEZE</text>
+<text x="338" y="24" font-size="12.5" fill="var(--accent)">one commit: recipes · seed count · ablation · inference settings</text>
+<circle cx="40" cy="132" r="5.5" fill="var(--page)" stroke="currentColor" stroke-width="1.6"/>
+<text x="34" y="158" font-size="13" font-weight="700" fill="currentColor" text-anchor="start">Mon 30 Nov</text>
+<text x="34" y="175" font-size="12" fill="var(--muted)" text-anchor="start">today</text>
+<circle cx="330" cy="132" r="5.5" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.6"/>
+<text x="330" y="158" font-size="13" font-weight="700" fill="var(--accent)" text-anchor="middle">Fri 4 Dec</text>
+<text x="330" y="175" font-size="12" fill="var(--muted)" text-anchor="middle">freeze</text>
+<circle cx="470" cy="132" r="5.5" fill="var(--page)" stroke="currentColor" stroke-width="1.6"/>
+<text x="448" y="158" font-size="13" font-weight="700" fill="currentColor" text-anchor="middle">Sun 6 Dec</text>
+<text x="448" y="175" font-size="12" fill="var(--muted)" text-anchor="middle">test run, slides in</text>
+<circle cx="560" cy="132" r="5.5" fill="var(--page)" stroke="currentColor" stroke-width="1.6"/>
+<text x="586" y="158" font-size="13" font-weight="700" fill="currentColor" text-anchor="middle">Mon 7 Dec</text>
+<text x="586" y="175" font-size="12" fill="var(--muted)" text-anchor="middle">Talk 5 + review</text>
+<circle cx="730" cy="132" r="5.5" fill="var(--page)" stroke="currentColor" stroke-width="1.6"/>
+<text x="730" y="158" font-size="13" font-weight="700" fill="currentColor" text-anchor="middle">Mon 14 Dec</text>
+<text x="730" y="175" font-size="12" fill="var(--muted)" text-anchor="middle">final talk</text>
+<circle cx="850" cy="132" r="5.5" fill="var(--page)" stroke="currentColor" stroke-width="1.6"/>
+<text x="856" y="158" font-size="13" font-weight="700" fill="currentColor" text-anchor="end">Wed 16 Dec</text>
+<text x="856" y="175" font-size="12" fill="var(--muted)" text-anchor="end">release</text>
+</svg>
+  </div>
+  <ul class="small">
+    <li><b>The freeze is one commit</b>: the recipe of every row, the number of seeds, the ablation, the inference settings. <span class="accent">Its hash goes under your test table.</span></li>
+    <li><b>Then the test, once</b>, for every row and seed together, with the same script. A bug found later: fix it, date it, rerun every comparison it touches — and say so on 7 Dec.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>inference setting</b> — anything that turns a trained model into predictions: which checkpoint, threshold, tiling, test-time flips · <b>exploratory</b> — an analysis chosen after seeing the test: report it, labelled, never as the result</span>
+  </div>
+  <div class="foot"><span>Your evaluation contract of Talk 1 (PREREG.md) · amendments dated, before the runs they affect · the test table you show on 7 Dec comes from this one run</span></div>
+  <aside class="notes">1.3 min. The rule the last slide measured, as a date. Until Friday you work on validation only: finish the seeds, the ablation, and every choice — learning rate, epoch, which adaptation, which checkpoint, threshold, tiling. Friday the 4th: freeze. In practice that is one commit in your repository that fixes the recipe of all four rows, the number of seeds, the ablation and the inference settings, and you write its hash under your table. Then you open the test split once — all rows, all seeds, one script — by Sunday, and those are the numbers on Monday's slides. What if you find a bug afterwards? That happens in real projects. Fix it, write the date and what changed in your log, rerun every comparison the bug touches, and show both on the 7th. What you may not do is look at the test numbers, change a setting, and run again until they look better — that is the orange line of the last slide. Analyses you think of after seeing the test — a new breakdown, another threshold — are allowed, labelled exploratory.</aside>
+</section>
+
+<!-- 13 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 2 · A finished table · measured</p>
+  <h2>A finished table: four rows, three seeds, an interval on every difference</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Our 400-label table, built as yours will be: the rows of Talk 1, every choice on validation, the test opened once.</p>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13.5px,2.05vh,18.5px);line-height:1.36">
+    <tr style="border-bottom:1.5px solid currentColor;text-align:left"><th style="padding:.4vh .5vw">row</th><th style="padding:.4vh .5vw">what it is</th><th style="padding:.4vh .5vw;white-space:nowrap">seeds 0 · 1 · 2</th><th style="padding:.4vh .5vw">mean</th><th style="padding:.4vh .5vw">LoRA − row (paired 95% interval)</th></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw;white-space:nowrap">1 · random start</td><td style="padding:.4vh .5vw">Prithvi-EO-2.0’s architecture, random weights, all trained</td><td style="padding:.4vh .5vw">73.7 · 72.5 · 72.7</td><td style="padding:.4vh .5vw">73.0</td><td style="padding:.4vh .5vw">+20.8 &nbsp;(+18.5 to +23.1)</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw;white-space:nowrap">2 · supervised</td><td style="padding:.4vh .5vw">ResNet-18 from scratch, all 13 bands, the same tuning budget</td><td style="padding:.4vh .5vw">85.1 · 84.6 · 82.7</td><td style="padding:.4vh .5vw">84.1</td><td style="padding:.4vh .5vw">+9.6 &nbsp;(+8.0 to +11.3)</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw;white-space:nowrap">3 · frozen probe</td><td style="padding:.4vh .5vw">Prithvi-EO-2.0 frozen, one linear layer</td><td style="padding:.4vh .5vw">92.9 · 89.6 · 90.6</td><td style="padding:.4vh .5vw">91.0</td><td style="padding:.4vh .5vw"><b class="accent">+2.7 &nbsp;(+1.5 to +3.9)</b></td></tr>
+    <tr style="border-bottom:1px solid var(--hairline);background:var(--surface)"><td style="padding:.4vh .5vw;white-space:nowrap;border-left:4px solid var(--accent)"><b class="accent">4 · adapted</b></td><td style="padding:.4vh .5vw"><b>Prithvi-EO-2.0 + LoRA, rank 8</b></td><td style="padding:.4vh .5vw"><b>93.9 · 93.9 · 93.5</b></td><td style="padding:.4vh .5vw"><b class="accent">93.8</b></td><td style="padding:.4vh .5vw;color:var(--muted)">—</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline);color:var(--muted)"><td style="padding:.4vh .5vw;white-space:nowrap">also tried</td><td style="padding:.4vh .5vw">all weights — lower on validation, so not the adapted row</td><td style="padding:.4vh .5vw">91.8 · 90.3 · 89.8</td><td style="padding:.4vh .5vw">90.6</td><td style="padding:.4vh .5vw">+3.1 &nbsp;(+2.1 to +4.2)</td></tr>
+  </table>
+  <ul class="small" style="margin-top:1.1vh">
+    <li>Write the claim with its interval: <span class="accent">LoRA beats the frozen probe by +2.7 points (95% interval +1.5 to +3.9)</span>, and in each seed (+1.0, +4.3, +2.9).</li>
+    <li>Same labels, splits and tuning budget for every row: 3 to 5 learning rates × 10 stopping points, all chosen on validation.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>paired 95% interval</b> — the 1,000 test chips resampled 10,000 times, one draw for both rows (Week 11, A10); a chip is a block, as EuroSAT gives no locations · <b>seed</b> — its own 400 labels and its own start</span>
+  </div>
+  <div class="foot"><span>EuroSAT, 400 labels, test accuracy (%) on 1,000 chips scored once · unpaired, LoRA − probe reads +0.8 to +4.7 · code: A8</span></div>
+  <aside class="notes">2 min. The table you will show on the 7th, filled with our numbers. Four rows, the ones you registered in Talk 1. Row one, the same architecture as the adapted model, started from random weights: it is the only row that can tell you what pretraining bought — here +20.8 points. Row two, a supervised network that owes nothing to the foundation model: a ResNet-18 trained from scratch on all thirteen bands, with exactly the same tuning budget as every other row. Row three, the frozen probe. Row four, the adapted model, LoRA. Three seeds per row — and a seed here changes both the 400 labels drawn and the random start, which is what Bouthillier recommends. Last column: the difference to the adapted row, with the paired interval from Week 11: resample the 1,000 test chips ten thousand times, the same draw for both rows. Read the probe row: +2.7 points, interval +1.5 to +3.9; it excludes zero, and the difference is positive in each of the three seeds. That is a sentence you may write. Two details. The grey row: we also tried all weights; it was lower on validation, so it is not our adapted row — the choice of adaptation is made on validation, before the test, and the row stays in the table so nobody wonders. And the foot: without pairing, the same difference reads +0.8 to +4.7; pairing removes the shared difficulty of the chips, as on our emulator last week. EuroSAT has no locations, so a chip is the block here; on your data the block is a basin, a scene, a ten-day window.</aside>
+</section>
+
+<!-- 14 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 2 · How many seeds · measured</p>
+  <h2>How many seeds? Enough that their spread is small next to the difference you claim</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Ten seeds each of two methods on the small encoder; each seed draws its own 400 labels and its own start.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .4vh"><img src="img/fig-w12-seeds.png" alt="Left: test accuracy of ten seeds each. LoRA, rank 8: mean 86.1, standard deviation 0.5, runs from 85.4 to 87.2. All weights: mean 82.1, standard deviation 0.9, runs from 80.6 to 83.7. The difference of the means is 4.1 points and no run of all weights reaches the lowest LoRA run. Right: the chance that one run of each method ranks them the wrong way round, against the true difference between them, computed from the measured spreads: about one pair in three at half a point, one in six at one point, one in thirty-eight at two points, and practically never at our 4.1 points, where 0 of 100 pairs were reversed." style="width:min(100%,1180px);max-height:37vh;object-fit:contain"></div>
+  <ul class="small">
+    <li>A 4-point difference survives any single pair of runs. <span class="accent">A 1-point difference reverses in one pair of six</span> — and many published gaps between foundation models are that size.</li>
+    <li>Vary the data with the seed: the choice of examples moved results more than the random start (Bouthillier 2021).</li>
+  </ul>
+  <div class="gloss">
+    <span><b>s.d.</b> — standard deviation over the ten runs · <b>a pair</b> — one run of each method, compared as if it were the whole study</span>
+  </div>
+  <div class="foot"><span>Small encoder (Week 7), 400 labels, seeds 0–9 · right: normal approximation from the two spreads · three studies: A8</span></div>
+  <aside class="notes">1.6 min. The capstone asks for at least three seeds per stochastic row. Why three, and when is it not enough? Left: ten seeds of LoRA and ten of full fine-tuning on the small encoder, 400 labels. Each seed draws its own labeled subset and its own initialisation and batch order. LoRA averages 86.1 with a standard deviation of half a point; all weights 82.1 with 0.9. The gap of four points is so large that no run of one method overlaps the other: all hundred ways of pairing one run of each give the same order. Right: what if the true difference were smaller? Using the two measured spreads, the chance that a single pair of runs puts the methods in the wrong order: one pair in three at half a point, one in six at one point, one in 38 at two points. Many differences reported between foundation models are of one point or less, so a single run per method decides nothing at that size. Second bullet: what to vary. Bouthillier and colleagues measured where run-to-run variation comes from: the sampling of the data — which examples land in training and test — contributed the most; the random initialisation less than half as much. So re-seeding only the initialisation underestimates the variation. In your project: let the seed change the data order and, where your design allows, the training subset too, and report the spread with the mean. Agarwal's recommendation for few runs is on A8.</aside>
+</section>
+
+<!-- 15 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 2 · One ablation, one breakdown · measured</p>
+  <h2>One ablation says what made the difference; one breakdown says where it lies</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Change one ingredient and keep everything else; then split the score by the factor your users care about.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .4vh"><img src="img/fig-w12-ablation.png" alt="Left: test accuracy of LoRA on Prithvi-EO-2.0 with 400 labels against the rank, 1, 2, 4, 8 and 16, with 109 thousand to 1.6 million trained weights: 93.0, 93.1, 93.6, 93.8 and 94.0 percent, each with a bar from the lowest to the highest of three seeds; every rank lies above the frozen probe, 91.0, and above all weights, 90.6. Right: test accuracy by class for the frozen probe and LoRA, averaged over three seeds, sorted by the gain: river and highway gain 7 points each, herbaceous vegetation 4, pasture 3, industrial, sea and lake and annual crop 2, residential and permanent crop 1, and forest loses 1." style="width:min(100%,1180px);max-height:38vh;object-fit:contain"></div>
+  <ul class="small">
+    <li>Rank 1 to 16 moves accuracy by one point, within the seeds’ range: <span class="accent">the rank is not why LoRA wins here</span>.</li>
+    <li>Rivers and highways gain +7 points, forest −1. Yours: by region, season, class or lead time, with intervals.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>breakdown</b> — the score computed separately per region, season or class (Talk 5: disaggregation) · bold: interval excludes 0</span>
+  </div>
+  <div class="foot"><span>Left: Prithvi-EO-2.0, 400 labels, 3 seeds per rank · right: 100 test chips per class, the table’s seeds · the paper’s ranks: A5</span></div>
+  <aside class="notes">1.5 min. Talk 5 asks for the registered ablation and a breakdown. Here is one of each, on our table. Left, an ablation: everything fixed except the rank of LoRA, from 1 to 16 — from a hundred thousand to 1.6 million trained weights. Accuracy moves from 93.0 to 94.0, and the seed bars overlap: the differences between ranks are inside the spread of the seeds. So the conclusion of this ablation is a negative one — the rank is not what makes LoRA win here; even rank 1 beats the frozen probe and full fine-tuning. That agrees with the paper, which found that very small ranks were enough. A good ablation can come out negative; you report it the same way. Right, a breakdown: the adapted row against the frozen probe, class by class. The average gain of +2.7 points is not spread evenly: rivers and highways gain about seven points each, while forest — already easy for the frozen features — loses one, within the noise. Bold marks the classes where the paired interval excludes zero. With 100 chips per class, each class's interval is wide; that is the price of a breakdown, and the reason to plan it before the test rather than search for the best-looking split afterwards. For your project the breakdown is by region, season, class or lead time, whichever your users would ask about.</aside>
+</section>
+
+<!-- 16 -->
+
+<section class="slide section xl">
+  <p class="kicker">Part 3 · for 16 December</p>
+  <h2>Releasing a Model</h2>
+  <div class="cols" style="grid-template-columns:1fr 1fr 1fr;gap:1.6vw;flex:0 0 auto;margin-top:.5vh">
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">What you will see</b><br>Four slides: the seven parts of a release; saving and publishing adapters, with the base model pinned; the model card; the licences you inherit. <b>By the end:</b> the skeleton of your Hub repository, pushed before you leave the studio.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">Why it matters here</b><br>On 16 Dec a classmate and I clone your repository and run its quickstart. A weights file alone cannot be used safely: the input statistics, the base version and the card decide whether anyone else gets your numbers.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">Where it is used</b><br>Every model you used this term came this way: Prithvi-EO-2.0, TerraMind and Clay under Apache-2.0, DOFA under CC BY 4.0, OlmoEarth under a licence that restricts uses — each with a card, a configuration and a revision history on the Hub.</p></div>
+  </div>
+  <aside class="notes">5 minutes for Part 3. Read the cards in thirty seconds. The release package is due Wednesday 16 December, 23:59: the Hub release with its model card, a tagged GitHub repository whose quickstart runs, and the report. The verification on the 16th is literal: someone who is not you clones the repository on a fresh machine and follows the README.</aside>
+</section>
+
+<!-- 17 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 3 · What a release contains</p>
+  <h2>A release is seven things, and the weights are only one of them</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">The left column makes the model run; the right column lets someone judge it and use it legally.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .6vh"><img src="img/fig-w12-release.png" alt="Seven parts of a model release in two columns. Needed to run the model: weights, every trained number in a safe format, without which there is nothing to run; configuration, the architecture, sizes and input band order, without which the weights do not fit the model; normalization statistics, the mean and standard deviation of each band, without which inputs arrive on the wrong scale, silently; code version, the code commit and library versions, without which results cannot be reproduced. Needed to judge it and to use it: model card, with training data, intended use and limits, without which it is used in places where it fails; license, who may use it for what on what terms, without which no one may safely use it; evaluation table, with tasks, splits, protocol and scores, without which claims cannot be checked." style="width:min(100%,1180px);max-height:37vh;object-fit:contain;background:#fff;border-radius:8px;padding:.6vh .6vw"></div>
+  <ul class="small">
+    <li><b>Weights in safetensors</b>: numbers only. A pickled <code>.pt</code> file can run code when it is loaded.</li>
+    <li><b>The input contract travels with the weights</b>: bands, order, scaling, mean and std. <span class="accent">Wrong statistics fail silently.</span></li>
+  </ul>
+  <div class="gloss">
+    <span><b>pickle</b> — Python’s general format for saving objects; <code>torch.save</code> uses it · <b>input contract</b> — Week 9: what the model expects to receive, written down</span>
+  </div>
+  <div class="foot"><span>Drawing from the course book · safetensors: the Hub’s default · torch.load uses weights_only=True since PyTorch 2.6 · versions: A10</span></div>
+  <aside class="notes">1 min. What goes in the package, two columns. Left, what makes the model run. The weights, of course — for you, the low-rank matrices and the head. The configuration that rebuilds the network around them, including the order of the input bands. The normalisation statistics: the mean and standard deviation of every band. And the code version: the commit and the library versions. Right, what lets anyone judge it and use it: the model card, the licence and the evaluation table. Each row says what goes wrong without it. Two bullets. First, the format. A weights file saved with Python's pickle can contain code that runs when the file is opened — so loading a model of unknown origin means running a program of unknown origin. safetensors holds only a header and raw numbers; it cannot contain code, and it is the Hub's default. Second, the most common silent failure in our field: the statistics. Prithvi expects reflectance scaled its way and standardised with its own means; feed it data scaled differently and it still returns predictions, just wrong ones. That is why the input contract is part of the model, not of your notebook.</aside>
+</section>
+
+<!-- 18 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 3 · Publish · run on this Mac</p>
+  <h2>Save the adapters, pin the base model by its commit, push, tag</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">Your release is a few megabytes on top of a model someone else published — so name that model exactly.</p>
+  <div class="cols" style="grid-template-columns:1.32fr 1fr;gap:1.6vw;align-items:start;flex:0 0 auto">
+<pre style="flex:0 0 auto;font-size:clamp(10.5px,1.6vh,14px);line-height:1.38;margin:0;padding:.8vh 1vw;background:var(--surface);border-radius:8px"><code>from safetensors.torch import save_file, load_file
+
+trained = {n: p.detach().cpu() for n, p in model.named_parameters()
+           if p.requires_grad}                       # B, A and the head
+save_file(trained, "release/adapter.safetensors")    # numbers only
+json.dump({"base": "ibm-nasa-geospatial/Prithvi-EO-2.0-300M",
+           "base_revision": "9eb1b1102806593963daa333bcc491b1c6f8562f",
+           "bands": BANDS, "mean": MEAN, "std": STD, "pixels": 64,
+           "lora": {"r": 8, "alpha": 16, "on": "query, value; all blocks"}},
+          open("release/config.json", "w"), indent=1)
+
+from huggingface_hub import HfApi
+api = HfApi()
+api.create_repo(repo, private=True, exist_ok=True)      # private for now
+api.upload_folder(repo_id=repo, folder_path="release")  # + README, LICENSE
+api.create_tag(repo, tag="v1.0.0")                      # the version you cite</code></pre>
+    <table class="small" style="border-collapse:collapse;font-size:clamp(13px,1.95vh,17.5px);line-height:1.35">
+      <tr style="color:var(--muted)"><td style="padding:.35vh .5vw">file</td><td style="padding:.35vh .5vw">numbers</td><td style="padding:.35vh .5vw">size</td></tr>
+      <tr style="border-top:1px solid var(--hairline)"><td style="padding:.35vh .5vw"><b>your adapters + head</b></td><td style="padding:.35vh .5vw">0.8 M</td><td style="padding:.35vh .5vw"><b class="accent">3.2 MB</b></td></tr>
+      <tr style="border-top:1px solid var(--hairline)"><td style="padding:.35vh .5vw">the same model, every weight saved</td><td style="padding:.35vh .5vw">304 M</td><td style="padding:.35vh .5vw">1.2 GB</td></tr>
+      <tr style="border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">the base checkpoint the user fetches</td><td style="padding:.35vh .5vw">—</td><td style="padding:.35vh .5vw">1.3 GB</td></tr>
+    </table>
+  </div>
+  <ul class="small" style="margin-top:1vh">
+    <li>“main” moves whenever the owner pushes; <span class="accent">only a commit hash pins the exact bytes</span> you adapted. Put it in the config, the card and the README.</li>
+    <li>Checked here: reloaded outputs bit-identical; the base fetched by hash equals the one we trained on.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>tag</b> — a name for one revision, like v1.0.0 · <b>private</b> — only you see the repository until you switch it to public</span>
+  </div>
+  <div class="foot"><span>safetensors 0.8, huggingface_hub 2.4 · upload calls checked against the library, not run · loading by hash: A10; with peft: A4</span></div>
+  <aside class="notes">1.3 min. The release as code, and it is short. Top block: save only what you trained — the low-rank matrices and the head — with safetensors, and next to it a small configuration file: which base model, at which commit, which bands in which order, the means and standard deviations, the chip size, and the LoRA settings. Second block: three calls to the Hub library — create the repository, private while you work; upload the folder, which should also hold the README, that is the model card, and the licence; and tag the version your report cites. The table on the right is why adapters are the natural release here: our adapters and head are 3.2 megabytes; the same adapted model saved in full is 1.2 gigabytes; the user fetches the base checkpoint from its owner anyway. First bullet, the detail that breaks reproducibility most often: a branch name like main points to whatever the owner pushed last. If IBM updates the Prithvi repository, "main" changes under your adapters. Only the commit hash names the exact bytes — that hash is in our config. Second bullet: what was tested on this Mac — save, load into a freshly built model, identical outputs bit for bit; and the base model fetched by hash is identical to the one we trained on. The upload calls were checked against the library but not run, because running them publishes a repository.</aside>
+</section>
+
+<!-- 19 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 3 · The model card</p>
+  <h2>The model card: what the model is for, how it was tested, where it fails</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">It is the README.md of your Hub repository: a short header the Hub reads, then sections people read.</p>
+<pre style="flex:0 0 auto;font-size:clamp(10.5px,1.62vh,14px);line-height:1.38;margin:0 0 .9vh;padding:.8vh 1vw;background:var(--surface);border-radius:8px;white-space:pre-wrap"><code>---
+license: apache-2.0
+base_model: ibm-nasa-geospatial/Prithvi-EO-2.0-300M
+base_model_relation: adapter
+tags: [earth-observation, sentinel-2, lora]
+---
+# NAME v1.0.0 — what it predicts, from which sensor
+
+**Details** · base model and its commit (9eb1b11…) · what was trained (adapters r 8 + head) · code: REPO at TAG
+**Intended use** · the task, region and period it was tested for
+**Out of scope** · sensors, regions, seasons and decisions it must not be used for
+**Input contract** · bands and their order · processing level · scaling · chip size · mean and std per band
+**Training data** · every data set: source, period, regions, licence, the credit line its provider asks for
+**Evaluation data** · the test blocks, how they were kept apart from training, the date the test was run
+**Metrics** · formula and aggregation · the block unit of the interval
+**Results** · the four rows with seeds and paired 95% intervals · by region, season or class · one failure
+**Factors** · region · season · sensor and processing level · cloud or gaps
+**Caveats** · weak labels · overlap with the base model's corpus (known, or UNVERIFIED) · what was not tested
+**Cost** · hardware × hours for all runs · energy, if you measured it
+**Quickstart** · five lines: load the base at its commit, apply the adapters, predict one example</code></pre>
+  <ul class="small">
+    <li>For Earth data the <b>factors</b> decide: scores by region, season, sensor or lead time — <span class="accent">never one global mean alone</span>.</li>
+    <li><b>Training data</b>: every dataset with period and regions, so users can check that their test area was not in it.</li>
+  </ul>
+  <div class="foot"><span>Mitchell et al. 2019 · header parsed with huggingface_hub 2.4 · peft writes a 200-line empty template: fill or replace it</span></div>
+  <aside class="notes">1.3 min. The card, as a template you can copy. The block at the top between the dashes is metadata the Hub reads: the licence, the base model, the relation — adapter — and tags; the Hub links your repository to Prithvi's page from it. Then the sections, which follow Mitchell and colleagues, who proposed model cards in 2019: details; intended use and what is out of scope; the input contract; training data; evaluation data; metrics with the block unit of your interval; results — your four rows with seeds and intervals and the breakdown; factors; caveats; cost; and a five-line quickstart. Two bullets. For Earth data the factors section is where the card earns its place: a flood model trained on eleven events in four countries will be used on the twelfth event somewhere else, and the card must say which regions, seasons, sensors and processing levels it was tested on, with scores per group. And the training-data section names every dataset with its period and regions, so that a user can check whether their own test area was already seen — the overlap check of Week 9, done for the next person. If you save with peft, it writes a two-hundred-line template full of empty headings; fill it or replace it with this one, but an empty card is worse than none.</aside>
+</section>
+
+<!-- 20 -->
+
+<section class="slide xl">
+  <p class="kicker">Part 3 · Licences</p>
+  <h2>Your release inherits terms from the base model and from every dataset</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">An unlicensed release gives nobody the right to use it; a licence that restricts uses binds everyone who builds on it.</p>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13.5px,2.05vh,18.5px);line-height:1.36">
+    <tr style="border-bottom:1.5px solid currentColor;text-align:left"><th style="padding:.4vh .5vw">you build on</th><th style="padding:.4vh .5vw">terms</th><th style="padding:.4vh .5vw">what it asks of your release</th></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw">Prithvi-EO-2.0, TerraMind, Clay v1</td><td style="padding:.4vh .5vw">Apache-2.0</td><td style="padding:.4vh .5vw">keep the licence and notices, mark your changes; commercial use allowed</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw">DOFA weights, AlphaEarth embeddings</td><td style="padding:.4vh .5vw">CC BY 4.0</td><td style="padding:.4vh .5vw">credit the source and say what you changed</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw">OlmoEarth</td><td style="padding:.4vh .5vw">its own Artifact License</td><td style="padding:.4vh .5vw"><span class="accent">no military, surveillance or extractive uses — and your adapters carry the same rule</span></td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw">Copernicus Sentinel data</td><td style="padding:.4vh .5vw">free, full and open</td><td style="padding:.4vh .5vw">“Contains modified Copernicus Sentinel data [year]”</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw">ERA5</td><td style="padding:.4vh .5vw">CC BY 4.0</td><td style="padding:.4vh .5vw">cite the dataset; “Contains modified Copernicus Climate Change Service information [year]”</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.4vh .5vw">Landsat · NASA mission data</td><td style="padding:.4vh .5vw">no restrictions, unless marked</td><td style="padding:.4vh .5vw">“courtesy of the U.S. Geological Survey” · cite the dataset</td></tr>
+  </table>
+  <ul class="small" style="margin-top:1.1vh">
+    <li>No provider says whether a data licence binds weights trained on the data: <span class="accent">list every dataset with its credit line in the card — it costs nothing.</span></li>
+    <li>Choose your own licence last, once you know the base model’s terms and your labels’.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>CC BY</b> — Creative Commons Attribution: reuse allowed with credit · <b>Apache-2.0</b> — a permissive software licence with a patent grant; used for weights by convention</span>
+  </div>
+  <div class="foot"><span>Checked Nov 2026 · ERA5’s credit also states that its makers bear no responsibility for its use · code licences: A11</span></div>
+  <aside class="notes">1.2 min. The legal part, kept to what you need. Without a licence nobody may legally use your release, whatever you intended. With one, you inherit terms from two directions. From the base model: Prithvi-EO-2.0, TerraMind and Clay are Apache-2.0 — keep the licence text and notices and mark what you changed. DOFA's weights and the AlphaEarth embeddings are CC BY 4.0: credit and say what changed. OlmoEarth is the one to read carefully: its licence excludes military, surveillance and extractive uses, and those restrictions must be passed on, so they apply to your adapters and to anyone who uses them. From the data: Sentinel, ERA5, Landsat and NASA data all allow reuse, including commercial reuse, and each asks for a specific credit line — on the slide; ERA5's also has a disclaimer, in the foot. First bullet: none of these providers says whether their data licence covers weights trained on their data. The safe practice costs nothing: list every dataset with the credit line its provider asks for in your card. Second bullet: choose your own licence last. If your labels came with a noncommercial licence, or your base model restricts uses, you cannot simply promise more. When in doubt, ask me before the 16th.</aside>
+</section>
+
+<!-- 21 -->
+
+<section class="slide xl">
+  <p class="kicker">The last lecture</p>
+  <h2>Ten weeks of tools, one project: each week put something into your release</h2>
+  <p class="small" style="margin:-1.6vh 0 1.2vh;color:var(--ink-2);line-height:1.45">From here on the course is your project: two talks, a peer review and a release.</p>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .6vh">
+    <svg viewBox="0 0 900 178" role="img" aria-label="Top: ten tiles, one per teaching week. Foundations: week 2, split before you fit; week 3, data in the cloud; week 4, the U-Net, the baseline. Pretraining core: week 5, rollout and its scores; week 6, attention by hand; week 7, pretrain by masking. Foundation models: week 9, price the plan; week 10, load, probe, pilot; week 11, claims with intervals; week 12, today, adapt, seal, release. Bottom: the project line. Talks 1 to 3, purpose, data and design, pilots, are done; Talk 4, validation results, is today; Talk 5, the test results, is on 7 December; the final talk on 14 December; the release on 16 December." style="width:min(98%,1150px)">
+<rect x="2" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="44" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 2</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="44" y="42">split before</text><text x="44" y="57">you fit</text></g>
+<rect x="91.5" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="133.5" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 3</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="133.5" y="42">data in the</text><text x="133.5" y="57">cloud</text></g>
+<rect x="181" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="223" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 4</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="223" y="42">U-Net: the</text><text x="223" y="57">baseline</text></g>
+<rect x="270.5" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="312.5" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 5</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="312.5" y="42">rollout and</text><text x="312.5" y="57">its scores</text></g>
+<rect x="360" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="402" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 6</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="402" y="42">attention,</text><text x="402" y="57">by hand</text></g>
+<rect x="449.5" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="491.5" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 7</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="491.5" y="42">pretrain by</text><text x="491.5" y="57">masking</text></g>
+<rect x="539" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="581" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 9</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="581" y="42">price the</text><text x="581" y="57">plan</text></g>
+<rect x="628.5" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="670.5" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 10</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="670.5" y="42">load, probe,</text><text x="670.5" y="57">pilot</text></g>
+<rect x="718" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="currentColor" stroke-width="1.2"/>
+<text x="760" y="24" font-size="11.5" fill="var(--muted)" text-anchor="middle">Week 11</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="760" y="42">claims with</text><text x="760" y="57">intervals</text></g>
+<rect x="807.5" y="8" width="84" height="60" rx="7" fill="var(--wash)" stroke="var(--accent)" stroke-width="2"/>
+<text x="849.5" y="24" font-size="11.5" fill="var(--accent)" text-anchor="middle" font-weight="700">Week 12</text>
+<g font-size="12.5" fill="currentColor" text-anchor="middle"><text x="849.5" y="42">adapt, seal,</text><text x="849.5" y="57">release</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="1"><path d="M2 74 V80 H265 V74 M270.5 74 V80 H533.5 V74 M539 74 V80 H891.5 V74"/></g>
+<g font-size="11.5" fill="var(--muted)" text-anchor="middle"><text x="133.5" y="96">Foundations</text><text x="402" y="96">Pretraining core</text><text x="715.25" y="96">Foundation models</text></g>
+<text x="2" y="116" font-size="11.5" fill="var(--muted)">your project</text>
+<path d="M20 130 H876" stroke="currentColor" stroke-width="1.6"/><path d="M876 126 L882 130 L876 134 Z" fill="currentColor"/>
+<circle cx="60" cy="130" r="6" fill="var(--muted)" stroke="var(--muted)" stroke-width="2"/>
+<text x="60" y="154" font-size="12.5" font-weight="700" fill="currentColor" text-anchor="middle">Talk 1</text>
+<text x="60" y="170" font-size="11.5" fill="var(--muted)" text-anchor="middle">purpose</text>
+<circle cx="180" cy="130" r="6" fill="var(--muted)" stroke="var(--muted)" stroke-width="2"/>
+<text x="180" y="154" font-size="12.5" font-weight="700" fill="currentColor" text-anchor="middle">Talk 2</text>
+<text x="180" y="170" font-size="11.5" fill="var(--muted)" text-anchor="middle">data, design</text>
+<circle cx="300" cy="130" r="6" fill="var(--muted)" stroke="var(--muted)" stroke-width="2"/>
+<text x="300" y="154" font-size="12.5" font-weight="700" fill="currentColor" text-anchor="middle">Talk 3</text>
+<text x="300" y="170" font-size="11.5" fill="var(--muted)" text-anchor="middle">pilots</text>
+<circle cx="420" cy="130" r="7.5" fill="var(--accent)" stroke="var(--accent)" stroke-width="2"/>
+<text x="420" y="154" font-size="12.5" font-weight="700" fill="var(--accent)" text-anchor="middle">Talk 4 · today</text>
+<text x="420" y="170" font-size="11.5" fill="var(--muted)" text-anchor="middle">validation results</text>
+<circle cx="560" cy="130" r="6" fill="var(--page)" stroke="var(--accent)" stroke-width="2"/>
+<text x="560" y="154" font-size="12.5" font-weight="700" fill="var(--accent)" text-anchor="middle">Talk 5 · 7 Dec</text>
+<text x="560" y="170" font-size="11.5" fill="var(--muted)" text-anchor="middle">test results</text>
+<circle cx="700" cy="130" r="6" fill="var(--page)" stroke="var(--accent)" stroke-width="2"/>
+<text x="700" y="154" font-size="12.5" font-weight="700" fill="var(--accent)" text-anchor="middle">Final · 14 Dec</text>
+<text x="700" y="170" font-size="11.5" fill="var(--muted)" text-anchor="middle">the story, live</text>
+<circle cx="830" cy="130" r="6" fill="var(--page)" stroke="var(--accent)" stroke-width="2"/>
+<text x="830" y="154" font-size="12.5" font-weight="700" fill="var(--accent)" text-anchor="middle">Wed 16 Dec</text>
+<text x="830" y="170" font-size="11.5" fill="var(--muted)" text-anchor="middle">release</text>
+</svg>
+  </div>
+  <ul class="small">
+    <li>Your release uses every row: the split of Week 2, the U-Net of Week 4, the pretrained encoder of Weeks 7–10, the intervals of Week 11, today’s adapters and card.</li>
+    <li><span class="accent">A rigorous negative result earns full marks</span>: the table is graded on how it was made, not on whether the foundation model wins.</li>
+  </ul>
+  <div class="foot"><span>7 Dec: Talk 5 and the peer code review, run by Dr. Budamala · 14 Dec: final talks, 15–20 min · 16 Dec 23:59: the release package</span></div>
+  <aside class="notes">1 min. This is the last lecture of the course, so one slide to look back. Top row: the ten teaching weeks. Weeks 2 to 4 gave you the split that does not leak, data in the cloud and the U-Net that became your supervised baseline. Weeks 5 to 7: rollout and its scores, attention built by hand, and your own pretrained encoder. Weeks 9 to 11: the compute budget, loading and probing a real foundation model, and how to put an interval on a claim. Today: adapt, freeze, release. Bottom row: your project. Three talks are behind you; today's was the fourth. Next Monday I am at the AGU meeting, and Dr. Budamala runs Talk 5 — the test results — and the peer code review. On the 14th the final talks, fifteen to twenty minutes each, with a live quickstart. And on the 16th the release. Second bullet, which I want everyone to hear before they open the test: the grade is about how the table was made. If the foundation model does not beat your tuned baseline, and you show that cleanly with intervals, that is a full-marks result — and a useful one.</aside>
+</section>
+
+<!-- 22 -->
+
+<section class="slide xl">
+  <p class="kicker">Next Monday</p>
+  <h2>7 Dec, Talk 5: held-out results — with Dr. Budamala</h2>
+  <p class="small" style="margin:-1.6vh 0 1.4vh;color:var(--ink-2);line-height:1.45">Ten minutes + three of questions · slides (PDF) in the Talk 5 slot by Sun 6 Dec 23:59 · the test opened once, after Friday’s freeze.</p>
+  <div class="cols" style="grid-template-columns:1fr 1fr 1fr;gap:1.2vw 1.6vw;flex:0 0 auto">
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">1 · The test table</b><br>All four rows, at least three seeds per row that has randomness, the seeds’ spread and paired 95% block-bootstrap intervals; the commit of the frozen recipes.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">2 · The ablation</b><br>The one you registered, with its uncertainty. Any change from your registered plan, named and dated.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">3 · The breakdown</b><br>By region, class, lead time or season; one failure case; the scope your conclusion supports.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">4 · The honest conclusion</b><br>Does the adapted model beat the tuned supervised row, by how much, with what interval? A clean negative result earns full marks.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">5 · Draft model card</b><br>Base model and data with their versions and licences, intended use, limits; the state of your Hub and tagged GitHub repositories.</p></div>
+    <div class="card small" style="min-width:0"><p style="margin:0"><b class="accent">In the session: peer review</b><br>A five-person cycle, 1→2→3→4→5→1: run the next person’s quickstart, read their <code>eval/</code>, file at least three issues that matter.</p></div>
+  </div>
+  <div class="gloss">
+    <span><b>smoke test</b> — the shortest run that shows the code works end to end; your README quickstart · <b>issue</b> — a GitHub issue: what you ran, what you expected, what happened</span>
+  </div>
+  <div class="foot"><span>Repo by Sunday: the frozen commit · eval/ with per-case errors and interval code · run logs · the card draft · then 14 Dec final talk · 16 Dec release</span></div>
+  <aside class="notes">2 min. Read the cards once; cards 1 to 5 are the slide order for next Monday, and Dr. Budamala will hold you to them. Card 1: the test table — all four rows, three seeds or more for every row that has randomness, the spread of the seeds, and the paired block-bootstrap interval of each difference, with the hash of the frozen commit. Card 2: the ablation you registered, with its interval, and anything you changed from the plan, named. Card 3: the breakdown and one failure, and the scope — for which regions, seasons or lead times your conclusion holds. Card 4: the honest conclusion, in one sentence with an interval; a clean negative result is a full-marks result. Card 5: the draft card from today, and where your Hub and GitHub repositories stand. The sixth card is the second half of the session: the review cycle. Student one reviews two, two reviews three, and five reviews one. You clone the next person's repository, run their quickstart, read their evaluation code, and file at least three issues that matter — a wrong split, a missing seed, a quickstart that does not run — as GitHub issues. Fixing them, with a dated log, is part of the final talk.</aside>
+</section>
+
+<!-- 23 -->
+
+<section class="slide xl">
+  <p class="kicker">Project studio · after the lecture</p>
+  <h2>Studio: finish the seeds and the ablation, plan the freeze, push the card</h2>
+  <div class="cols" style="grid-template-columns:1.1fr 1fr;gap:2vw;align-items:start;flex:0 0 auto">
+    <div class="card small" style="min-width:0">
+      <p><b>1 · Fill the matrix</b>: three or more seeds per row with randomness, both settings of the ablation; longest runs first.</p>
+      <p><b>2 · Choose on validation</b>: the adapted row’s method, every learning rate and checkpoint. Write each choice into the config.</p>
+      <p><b>3 · Write the test script now</b>: one command that scores every row and seed and prints the table with intervals; try it on validation.</p>
+      <p><b>4 · Push the Hub skeleton</b>: a private repository with the card template, the config and the licence.</p>
+    </div>
+    <div class="card small" style="min-width:0">
+      <p style="margin:0 0 .6vh"><b class="accent">Check before you leave</b></p>
+      <p style="margin:0">The list of what Friday’s commit will freeze, in your log, and the date you will run the test.</p>
+      <p style="margin:1vh 0 0">The URL of your private Hub repository, with a README that is not empty.</p>
+    </div>
+  </div>
+  <div class="gloss">
+    <span><b>run matrix</b> — every run you will launch: row, seed, setting · <b>per-case error</b> — one number per test case and row, in the same order for every row: what the bootstrap needs</span>
+  </div>
+  <div class="foot"><span>Sun 6 Dec 23:59: Note 12 (frozen recipes + commit hash, seed table, Hub link), video summary 12, Talk 5 slides · videos: A13–A14</span></div>
+  <aside class="notes">1 min, then dismiss to the studio. Four things, in this order. One: fill the run matrix — three seeds per row and both settings of the ablation; whatever takes longest starts first. Two: make every remaining choice on validation and write it into the config, because on Friday the config is what you freeze. Three, the one people leave too late: write the test script now, while you can still try it on validation — one command that scores all rows and seeds, saves the per-case errors and prints the table with paired intervals. On Saturday you change only the split it points to. Four: create the private Hub repository and push the skeleton — the card template from slide 19, the config and the licence. I will come round and ask two things: the list of what you will freeze on Friday, and the address of your repository.</aside>
+</section>
+
+<!-- 24 -->
+
+<section class="slide section xl">
+  <p class="kicker">Appendix</p>
+  <h2>Reference cards</h2>
+  <ul class="small">
+    <li><b>A1</b> the three memory switches in code, with their checks · <b>A2</b> several GPUs: one batch, four copies · <b>A3</b> feeding the GPU: six storage layouts, measured</li>
+    <li><b>A4</b> LoRA with the peft library · <b>A5</b> the paper’s numbers, and the other ways to adapt · <b>A6</b> decoders for maps · <b>A7</b> our experiment: protocol and limits</li>
+    <li><b>A8</b> seeds and intervals: what three studies found, and the code of our table · <b>A9</b> a checkpoint you can resume · <b>A10</b> the Hub: header, revisions, versions</li>
+    <li><b>A11</b> licences of models and data · <b>A12</b> what the training cost · <b>A13–A14</b> reading and videos</li>
+  </ul>
+  <div class="foot"><span>The studio starts after slide 23.</span></div>
+  <aside class="notes">Not presented. Point students to A1 if a run does not fit in memory, A4 for peft, A8 for the table code, A9 for resuming, A10 and A11 for the release.</aside>
+</section>
+
+<!-- 25 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A1 · Make it fit · run on this Mac</p>
+  <h2>A1 · The three memory switches in code, and the checks that they change nothing else</h2>
+  <div class="cols" style="grid-template-columns:1.25fr 1fr;gap:1.6vw;align-items:start;flex:0 0 auto">
+<pre style="flex:0 0 auto;font-size:clamp(10.5px,1.6vh,14px);line-height:1.38;margin:0;padding:.8vh 1vw;background:var(--surface);border-radius:8px"><code>scaler = torch.amp.GradScaler(DEV)          # float16 only; not for bfloat16
+for i, (x, y) in enumerate(loader):
+    with torch.autocast(DEV, dtype=torch.float16):
+        out = model(x)                      # 16 bits where it is safe
+    loss = loss_fn(out.float(), y)          # the loss in 32 bits
+    scaler.scale(loss / K).backward()       # K micro-batches = one batch
+    if (i + 1) % K == 0:
+        scaler.step(opt)                    # skipped after an overflow
+        scaler.update()
+        opt.zero_grad()
+
+from torch.utils.checkpoint import checkpoint
+for blk in self.blocks:      # keep the input; redo the inside in backward
+    x = checkpoint(blk, x, use_reentrant=False)</code></pre>
+    <ul class="small" style="margin:0">
+      <li><b>Checked</b>: 4 accumulated micro-batches of 8 give the gradient of one batch of 32 (relative difference 4 × 10⁻⁷); recomputed blocks give the same gradient exactly.</li>
+      <li><b>Write <code>use_reentrant=False</code></b>: left out, PyTorch takes the old mode, in which a block whose input needs no gradient — the first after a frozen embedding — learns nothing, with only a warning.</li>
+      <li><b>Accumulation is exact only</b> for a mean loss and no batch normalisation. With masked pixels, divide by the valid count of all K micro-batches. Count warm-up in optimiser steps.</li>
+    </ul>
+  </div>
+  <div class="gloss">
+    <span><b>GradScaler</b> — multiplies the loss by 2¹⁶ before backward so small float16 gradients do not become 0; skips a step that overflowed · <b>bfloat16</b> — needs no scaler (T4: no bfloat16 hardware)</span>
+  </div>
+  <div class="foot"><span>DEV = "cuda" on your T4, "mps" here · torch 2.15 · costs and savings of each switch: slide 8 · snippets/fit.py</span></div>
+  <aside class="notes">Reference only. The loop combines float16 autocast, the scaler and accumulation over K micro-batches; drop the scaler lines for bfloat16. The loss is computed in 32 bits on float32 logits, which is safe on every device. Gradient checkpointing wraps each block. The three pitfalls in the bullets are the ones that fail silently: the reentrant default, batch normalisation under accumulation, and the masked loss averaged per micro-batch.</aside>
+</section>
+
+<!-- 26 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A2 · Several GPUs</p>
+  <h2>A2 · One batch, four copies of the model, one averaged step</h2>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .4vh"><img src="img/fig-w12-ddp.png" alt="Four GPUs each receive 32 of the 128 EuroSAT chips in a batch. On each GPU an identical copy of the model theta computes the gradient for its chips; the four gradients are averaged, and every GPU takes the same step, theta minus eta times the mean gradient, so the copies stay identical." style="width:min(100%,1180px);max-height:34vh;object-fit:contain;background:#fff;border-radius:8px;padding:.6vh .6vw"></div>
+  <ul class="small">
+    <li><b>Effective batch</b> = per-GPU batch × accumulation × GPUs. Goyal et al. 2017: batch × k → learning rate × k, with a warm-up; for AdamW only a starting point.</li>
+    <li><b>Silent errors</b>: call <code>sampler.set_epoch(e)</code> every epoch, or every epoch repeats the first order; the sampler pads evaluation with duplicates; batch normalisation sees one GPU’s share unless synchronised.</li>
+    <li><b>Too big for one GPU</b>: 16 bytes per weight — 300 M → 4.8 GB fits; 2.3 B → 37 GB needs sharding (FSDP).</li>
+  </ul>
+  <div class="gloss">
+    <span><b>DDP</b> — PyTorch’s DistributedDataParallel · <b>FSDP</b> — fully sharded data parallel: weights, gradients and optimiser state split across GPUs</span>
+  </div>
+  <div class="foot"><span>Drawing from the course book: real gradients of a linear classifier on 13 band means · Goyal et al. 2017 · Zhao et al. 2023</span></div>
+  <aside class="notes">Reference only. Goyal's numbers: with a gradual five-epoch warm-up, a batch of about 8,000 reached 23.7% error against 23.6% at 256; without warm-up 24.8%. The rule was established with momentum SGD. 2.3 B is Prithvi WxC, the weather foundation model of last week's A6.</aside>
+</section>
+
+<!-- 27 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A3 · Feeding the GPU · measured</p>
+  <h2>A3 · The same 5,000 chips stored six ways: 47 to 40,000 chips a second</h2>
+  <div class="figure" style="flex:0 0 auto;margin:0 0 .4vh"><img src="img/fig-w12-loader.png" alt="Chips per second delivered by the PyTorch data loader in batches of 256 in random order, without and with four worker processes: one array in memory 7,628 and 40,017; one .npy file per chip 5,463 and 22,408; one GeoTIFF per chip 2,666 and 10,173; Zarr with one chip per chunk 1,327 and 4,809; Zarr with 256 chips per chunk, chips asked for at random, 47 and 178; the same array read chunk by chunk and shuffled within four chunks 4,259 and 7,639. A dashed line marks the 11,296 chips per second one training step of the small model uses." style="width:min(100%,1180px);max-height:38vh;object-fit:contain"></div>
+  <ul class="small">
+    <li>256 chips per chunk, read at random: every chip decompresses a whole chunk and throws 255 away. Read chunk by chunk with a shuffle buffer: <span class="accent">90 times faster</span>.</li>
+    <li>Measure both rates: small models and frozen encoders wait for the loader; Prithvi at 224 px uses only 33 images a second.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>workers</b> — <code>num_workers</code>, default 0: processes that prepare batches while the GPU computes · <b>chunk</b> — the smallest piece of a Zarr array that is read and decompressed (Week 3)</span>
+  </div>
+  <div class="foot"><span>13 bands × 64 × 64, local disk, median of 3 epochs · macOS: guard the script with if __name__ == "__main__" · cloud Sentinel-2: Zaytar et al. 2025</span></div>
+  <aside class="notes">Reference only. The shuffle within four chunks keeps neighbouring chips together in batches, the dependence Week 2 warned about; write the chunks in random order. An IterableDataset is copied to every worker unless you split it, so each sample arrives once per worker.</aside>
+</section>
+
+<!-- 28 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A4 · The library way · run on this Mac</p>
+  <h2>A4 · LoRA with the peft library: the same 796,682 trained numbers in three lines</h2>
+  <div class="cols" style="grid-template-columns:1.3fr 1fr;gap:1.6vw;align-items:start;flex:0 0 auto">
+<pre style="flex:0 0 auto;font-size:clamp(10.5px,1.6vh,14px);line-height:1.38;margin:0;padding:.8vh 1vw;background:var(--surface);border-radius:8px"><code>from peft import LoraConfig, get_peft_model
+
+cfg = LoraConfig(r=8, lora_alpha=16,       # defaults: r=8, lora_alpha=8
+                 target_modules=["qkv"],   # print(model) to find the names
+                 modules_to_save=["head"]) # the new head: trained, saved
+model = get_peft_model(model, cfg)         # everything else is frozen
+model.print_trainable_parameters()
+# trainable params: 796,682 || all params: 304,693,268 || trainable%: 0.2615
+
+model.save_pretrained(out_dir)             # adapter weights + config
+model = model.merge_and_unload()           # optional: fold B·A into W0
+
+# the hand-written layer of slide 6, merged:
+def merge(self):                        # after training: a plain layer
+    self.base.weight.data += self.scale * self.B @ self.A   # W0 + a/r·BA
+    return self.base                    # use it in place of the wrapper</code></pre>
+    <ul class="small" style="margin:0">
+      <li><b>Defaults differ from our runs</b>: peft uses r 8 with lora_alpha 8, so α/r = 1; we used 16. Its A starts Kaiming-uniform, the paper’s Gaussian — <code>init_lora_weights="gaussian"</code>.</li>
+      <li><b>“qkv” wraps the fused layer</b>, so the key gets a correction too; the count is the same as query + value. To follow the paper exactly, split the layer first (TerraTorch: A6).</li>
+      <li><b>Checked</b>: step 0 identical; merged after training, 0 of 256 predictions change.</li>
+    </ul>
+  </div>
+  <div class="gloss">
+    <span><b>modules_to_save</b> — layers peft trains in full and saves with the adapters: your new head · <b>adapter_model.safetensors</b> — what save_pretrained writes: 3.2 MB here</span>
+  </div>
+  <div class="foot"><span>peft 0.22.0, transformers 5.24.1, torch 2.15.0 on Prithvi-EO-2.0 (300 M) + ten-class head · peft is not in the course environment: pip install peft · snippets/peft_lora.py</span></div>
+  <aside class="notes">Reference only. target_modules takes the names you see when you print the model; "all-linear" wraps every linear layer. merge_and_unload folds the corrections in and returns the plain model, which can no longer switch tasks. The hand-written merge on this card is what our check on slide 6 ran.</aside>
+</section>
+
+<!-- 29 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A5 · The paper, and the other ways to adapt</p>
+  <h2>A5 · What Hu et al. measured, and four other ways to change few weights</h2>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13px,1.95vh,17.5px);line-height:1.34">
+    <tr style="border-bottom:1.5px solid currentColor;text-align:left"><th style="padding:.35vh .5vw">LoRA on GPT-3 (175 B)</th><th style="padding:.35vh .5vw">reported</th></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">trained numbers · training memory · file per task</td><td style="padding:.35vh .5vw">10,000× fewer · 1.2 TB → 350 GB · 350 GB → 35 MB; 25% faster training</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">which matrices, at a fixed 18 M budget</td><td style="padding:.35vh .5vw">Wq alone or Wv alone at r 8 is worse than Wq + Wv at r 4; more matrices at lower rank win</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">rank</td><td style="padding:.35vh .5vw">r 1–2 enough for matrices of 12,288; α set to the first r tried, never tuned</td></tr>
+  </table>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13px,1.95vh,17.5px);line-height:1.34;margin-top:1vh">
+    <tr style="border-bottom:1.5px solid currentColor;text-align:left"><th style="padding:.35vh .5vw">other way</th><th style="padding:.35vh .5vw">trains</th><th style="padding:.35vh .5vw">reported</th></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">adapters (Houlsby 2019)</td><td style="padding:.35vh .5vw">a small bottleneck layer in each block</td><td style="padding:.35vh .5vw">3.6% per task, within 0.4 points of full on GLUE; extra layers at run time</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">visual prompt tuning (Jia 2022)</td><td style="padding:.35vh .5vw">learnable tokens added to the input</td><td style="padding:.35vh .5vw">0.04–0.53% of ViT-B; on Earth models it lagged LoRA (slide 9)</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">BitFit (Ben Zaken 2022)</td><td style="padding:.35vh .5vw">the biases only</td><td style="padding:.35vh .5vw">0.08% of BERT; competitive on small and medium data</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">layer-wise learning-rate decay</td><td style="padding:.35vh .5vw">all weights, smaller rates towards the input</td><td style="padding:.35vh .5vw">MAE: factor 0.75 per layer; over 24 blocks the first gets about a thousandth of the head’s rate</td></tr>
+  </table>
+  <div class="gloss">
+    <span><b>GLUE</b> — a benchmark of nine language-understanding tasks · <b>BERT</b> — a pretrained language encoder (2018) · <b>bottleneck</b> — a layer that maps d numbers down to m ≪ d and back</span>
+  </div>
+  <div class="foot"><span>Hu et al. 2021: abstract, §4.2, §7 with Tables 5–6; the paper initialises A Gaussian, its code and peft Kaiming-uniform · Houlsby et al. 2019 · Jia et al. 2022 · Ben Zaken et al. 2022 · He et al. 2022 (MAE)</span></div>
+  <aside class="notes">Reference only. The GPT-3 memory saving comes from not storing optimiser state for 175 billion frozen weights; at Earth-model sizes activations dominate (slide 8). The rank result explains our ablation: tiny ranks already suffice; the paper warns that a task far from pretraining, such as another language — for you, perhaps another sensor — may need more.</aside>
+</section>
+
+<!-- 30 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A6 · Decoders for maps, and TerraTorch</p>
+  <h2>A6 · For a map, the decoder matters as much as how you adapt</h2>
+  <ul class="small">
+    <li><b>Decoders built for CNNs take maps at several resolutions</b>: UPerNet fuses 1/4, 1/8, 1/16 and 1/32 of the image size. A plain ViT gives one resolution, so small “neck” modules pick the outputs of several blocks, reshape the tokens into maps and resample them.</li>
+    <li><b>Marti-Escofet et al. 2025, all weights trained</b>: a U-Net-style decoder was in the top two for every encoder; FCN was best for Prithvi-EO-2.0; UPerNet did worse; the linear decoder is convenient for comparing encoders but “unsuitable for applications”.</li>
+    <li><b>TerraTorch</b> builds backbone → necks → decoder → head from one config file, for Prithvi, TerraMind, Clay, DOFA, SatMAE and timm models. LoRA is a <code>peft_config</code> on the model factory: <code>method: LORA</code>; <code>replace_qkv: qkv</code> splits Prithvi’s fused layer into <code>q_linear</code>, <code>k_linear</code>, <code>v_linear</code>; <code>peft_config_kwargs</code> go to peft’s LoraConfig (r, lora_alpha, target_modules). Needs <code>pip install terratorch[peft]</code>; LoRA is the only method its authors tested.</li>
+    <li>A toolkit removes assembly errors, <span class="accent">not the input contract</span>: check bands, order and statistics yourself (Week 10).</li>
+  </ul>
+  <div class="gloss">
+    <span><b>neck</b> — the glue between a ViT and a map decoder · <b>FCN</b> — fully convolutional network: a few convolutions and upsampling on the last feature map</span>
+  </div>
+  <div class="foot"><span>Xiao et al. 2018 (UPerNet) · Marti-Escofet et al. 2025: LoRA rank 16 on query, value and the MLP of Prithvi, 1.8–2.4% trained · TerraTorch 1.2.14 source: models/peft_utils.py, encoder_decoder_factory.py · Gomes et al. 2025</span></div>
+  <aside class="notes">Reference only. The TerraTorch keys were read from the installed source, not run here. Its tutorial videos are on A14.</aside>
+</section>
+
+<!-- 31 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A7 · Our experiment</p>
+  <h2>A7 · The protocol behind slides 7–15, and what it cannot tell you</h2>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13px,1.92vh,17.5px);line-height:1.34">
+    <tr style="border-top:1px solid var(--hairline)"><td style="padding:.32vh .5vw;white-space:nowrap;vertical-align:top"><b class="accent">data</b></td><td style="padding:.32vh .5vw">EuroSAT, 5,000 chips of 64 × 64 pixels, 500 per class: 4,000 for training, 1,000 for test. 800 of the training chips are the validation set; 100, 400 or 3,200 labeled chips are drawn from the rest, class-balanced, a new draw per seed</td></tr>
+    <tr style="border-top:1px solid var(--hairline)"><td style="padding:.32vh .5vw;white-space:nowrap;vertical-align:top"><b class="accent">encoders</b></td><td style="padding:.32vh .5vw">the Week 7 MAE (ViT, patch 8, all 13 bands, width 128, 4 blocks, 0.9 M) · Prithvi-EO-2.0 300 M (B02 B03 B04 B8A B11 B12 with its own statistics; 64 px = 16 patch tokens) · a mean of the patch tokens feeds a linear head</td></tr>
+    <tr style="border-top:1px solid var(--hairline)"><td style="padding:.32vh .5vw;white-space:nowrap;vertical-align:top"><b class="accent">training</b></td><td style="padding:.32vh .5vw">batch 32 with random flips · AdamW, weight decay 0.05 · warm-up over 10% of the steps, then cosine · 200, 400 or 1,000 steps · LoRA r 8, α 16 on the query and value rows of every block</td></tr>
+    <tr style="border-top:1px solid var(--hairline)"><td style="padding:.32vh .5vw;white-space:nowrap;vertical-align:top"><b class="accent">choices</b></td><td style="padding:.32vh .5vw">three learning rates half a decade apart per method, one more past an edge if the best lies there (at most two) · validation every tenth of the run · the best (learning rate, step) on validation scored once on test</td></tr>
+    <tr style="border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline)"><td style="padding:.32vh .5vw;white-space:nowrap;vertical-align:top"><b class="accent">Week 12</b></td><td style="padding:.32vh .5vw">the 400-label cells run again keeping every checkpoint’s answers on 3,800 held-out chips; validation choices and test scores reproduce the first run in all 41 cells compared · ResNet-18 row added with the same protocol</td></tr>
+  </table>
+  <ul class="small" style="margin-top:1vh">
+    <li><b>Limits</b>: one task, small chips (Prithvi was pretrained at 224 px), three draws, a short schedule — in a third of the runs the last validation point was still the best, so longer training could move some numbers, most of all full fine-tuning with few labels.</li>
+  </ul>
+  <div class="foot"><span>Apple M2 Ultra, PyTorch 2.15 (MPS) · 409 runs of the first experiment: 19.3 hours · code: en5425-book/figsrc/ch12 (adapt.py, exp_finetune.py) and tools/week12_figs (exp_table.py, analyze.py)</span></div>
+  <aside class="notes">Reference only. The rerun is the check that the protocol is deterministic enough to rebuild: the same seeds gave the same choices and the same test accuracies. The short schedule is the main caveat; the book's chapter 12 discusses it.</aside>
+</section>
+
+<!-- 32 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A8 · Seeds and intervals</p>
+  <h2>A8 · What three studies found about repeated runs, and the code of our table</h2>
+  <ul class="small">
+    <li><b>Henderson et al. 2018</b>: two groups of five seeds of the <em>same</em> method differed significantly (p = 0.0016). Report every hyperparameter, baselines included.</li>
+    <li><b>Bouthillier et al. 2021</b>: data sampling moved results most; the random start less than half as much. Vary data, start, augmentation and tuning together; claim “A beats B” when P(A &gt; B) ≥ 0.75.</li>
+    <li><b>Agarwal et al. 2021</b>: 3 to 10 runs are typical and point estimates from them mislead. Report bootstrap intervals, the interquartile mean, every run.</li>
+  </ul>
+<pre style="flex:0 0 auto;font-size:clamp(10.5px,1.6vh,14px);line-height:1.38;margin:.4vh 0 0;padding:.8vh 1vw;background:var(--surface);border-radius:8px"><code>ok_a = correct("prithvi", "lora")                       # seeds x chips: True where the answer was right
+ok_b = correct("prithvi", "probe")
+err_a, err_b = 1 - ok_a.mean(0), 1 - ok_b.mean(0)      # per chip: the share of seeds that got it wrong
+block = np.arange(err_a.size)                          # EuroSAT has no locations: one chip = one block
+lo, hi = paired_block_ci(err_a, err_b, block, np.mean, n_boot=10000, seed=2026)
+print(f"LoRA - probe: {100 * (err_b.mean() - err_a.mean()):+.1f} points, "
+      f"95% interval {100 * lo:+.1f} to {100 * hi:+.1f}")
+# LoRA - probe: +2.7 points, 95% interval +1.5 to +3.9</code></pre>
+  <div class="gloss">
+    <span><b>P(A &gt; B)</b> — the share of paired runs in which A beats B · <b>interquartile mean</b> — the mean of the middle half of the runs · <b>paired_block_ci</b> — Week 11, A10</span>
+  </div>
+  <div class="foot"><span>Henderson et al. 2018 (AAAI) · Bouthillier et al. 2021 (MLSys) · Agarwal et al. 2021 (NeurIPS; the rliable library) · snippets/table_ci.py, tested against slide 13</span></div>
+  <aside class="notes">Reference only. The per-chip error is the share of the three seeds that got the chip wrong, so the interval covers the test sample with the seeds averaged; the seeds' own spread is shown separately in the table. With a block structure — basins, scenes, events — pass your block ids instead of one id per chip.</aside>
+</section>
+
+<!-- 33 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A9 · Reproduce and resume</p>
+  <h2>A9 · A checkpoint you can resume holds seven things, not just the weights</h2>
+  <div class="cols" style="grid-template-columns:1fr 1fr;gap:1.8vw;align-items:start;flex:0 0 auto">
+    <div class="card small" style="min-width:0">
+      <p style="margin:0 0 .5vh"><b class="accent">In the checkpoint</b></p>
+      <p style="margin:0">1 the weights · 2 the optimiser state (its running averages) · 3 the schedule and, for float16, the scaler · 4 step and epoch · 5 every random generator: Python, NumPy, torch, CUDA · 6 the position in the data, unless saved at an epoch’s end · 7 the config and the commit</p>
+      <p style="margin:.8vh 0 0"><b>The check</b>: kill a run, resume it, compare with an uninterrupted one. A jump in the loss means a missing optimiser state; a wrong learning rate, a missing schedule.</p>
+    </div>
+    <div class="card small" style="min-width:0">
+      <p style="margin:0 0 .5vh"><b class="accent">Repeatable on one machine</b></p>
+      <p style="margin:0">Seed everything, the loader’s workers too · <code>torch.use_deterministic_algorithms(True)</code>: raises an error where only a non-deterministic kernel exists, e.g. bilinear upsampling’s backward on a GPU · set <code>CUBLAS_WORKSPACE_CONFIG=:4096:8</code> · expect it to be slower</p>
+      <p style="margin:.8vh 0 0"><b>Across machines</b> PyTorch promises nothing, even with the same seeds: <span class="accent">report the spread over seeds</span>, with versions and commit.</p>
+    </div>
+  </div>
+  <div class="gloss">
+    <span><b>deterministic</b> — the same inputs give the same bits every time · <b>kernel</b> — the GPU routine behind one operation</span>
+  </div>
+  <div class="foot"><span>The save/load template, round-trip tested: Week 10, A4 · PyTorch 2.15 notes on reproducibility · torch.load reads weights_only=True by default: store generator states as tensors</span></div>
+  <aside class="notes">Reference only. The kill-and-resume check is Week 10's pilot check 3; this card lists what made it pass. Shared GPUs time out: without exact resume, every interruption starts a different experiment.</aside>
+</section>
+
+<!-- 34 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A10 · The Hub · run on this Mac</p>
+  <h2>A10 · Load the base by its commit; version what you release</h2>
+<pre style="flex:0 0 auto;font-size:clamp(10.5px,1.6vh,14px);line-height:1.38;margin:0 0 .8vh;padding:.8vh 1vw;background:var(--surface);border-radius:8px"><code>from huggingface_hub import hf_hub_download
+from terratorch.registry import BACKBONE_REGISTRY
+
+ckpt = hf_hub_download("ibm-nasa-geospatial/Prithvi-EO-2.0-300M", "Prithvi_EO_V2_300M.pt",
+                       revision="9eb1b1102806593963daa333bcc491b1c6f8562f")
+base = BACKBONE_REGISTRY.build("prithvi_eo_v2_300", pretrained=True, ckpt_path=ckpt)
+
+state = load_file("release/adapter.safetensors")
+missing, unexpected = fresh.load_state_dict(state, strict=False)
+assert not unexpected                                       # every saved tensor found its place
+assert all(n in state for n, p in fresh.named_parameters() if p.requires_grad)   # every trained one is there</code></pre>
+  <ul class="small">
+    <li><b>Header fields</b>: <code>license</code> (or <code>other</code> + <code>license_name</code>, <code>license_link</code> and a LICENSE file) · <code>base_model</code>, <code>base_model_relation</code> · <code>datasets</code>, <code>tags</code> · <code>library_name</code>: set it yourself for repositories made after Aug 2024 · the Hub checks the header when you push.</li>
+    <li><b>Versions</b>: <code>revision=</code> takes a branch, a tag or a commit; only the commit fixes the bytes. Number releases MAJOR.MINOR.PATCH — inputs or outputs changed · new weights, same interface · card fixed — and never change a released version.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>semantic version</b> — three numbers that say what kind of change a release is · <b>strict=False</b> — load only the tensors in the file; the frozen base weights come from the base model</span>
+  </div>
+  <div class="foot"><span>huggingface_hub 2.4, terratorch 1.2.14 · checked: base by hash = default build, bit for bit; reloaded outputs = trained outputs</span></div>
+  <aside class="notes">Reference only. The hash on this card is the Prithvi-EO-2.0-300M revision every Week 10 and Week 12 number used. Hugging Face's own short videos on pushing and managing a repository are on A13 and A14.</aside>
+</section>
+
+<!-- 35 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A11 · Licences</p>
+  <h2>A11 · Code and weights of eight Earth models often carry different licences</h2>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13px,1.95vh,17.5px);line-height:1.34">
+    <tr style="border-bottom:1.5px solid currentColor;text-align:left"><th style="padding:.35vh .5vw">release</th><th style="padding:.35vh .5vw">code</th><th style="padding:.35vh .5vw">weights or embeddings</th><th style="padding:.35vh .5vw">commercial use</th><th style="padding:.35vh .5vw">restricted uses</th></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">Prithvi-EO-2.0</td><td style="padding:.35vh .5vw">MIT</td><td style="padding:.35vh .5vw">Apache-2.0</td><td style="padding:.35vh .5vw">yes</td><td style="padding:.35vh .5vw">none</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">TerraMind 1.0</td><td style="padding:.35vh .5vw">Apache-2.0</td><td style="padding:.35vh .5vw">Apache-2.0</td><td style="padding:.35vh .5vw">yes</td><td style="padding:.35vh .5vw">none</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">DOFA</td><td style="padding:.35vh .5vw">MIT</td><td style="padding:.35vh .5vw">CC BY 4.0</td><td style="padding:.35vh .5vw">yes</td><td style="padding:.35vh .5vw">none</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">SatMAE</td><td style="padding:.35vh .5vw"><b class="accent">CC BY-NC 4.0</b></td><td style="padding:.35vh .5vw">CC BY 4.0</td><td style="padding:.35vh .5vw">code no, weights yes</td><td style="padding:.35vh .5vw">none</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">Clay v1.x</td><td style="padding:.35vh .5vw">Apache-2.0</td><td style="padding:.35vh .5vw">Apache-2.0; embeddings ODC-BY</td><td style="padding:.35vh .5vw">yes</td><td style="padding:.35vh .5vw">none</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">OlmoEarth</td><td style="padding:.35vh .5vw">Artifact License</td><td style="padding:.35vh .5vw">Artifact License</td><td style="padding:.35vh .5vw">not excluded</td><td style="padding:.35vh .5vw"><b class="accent">military, surveillance, extractive — passed on</b></td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">AlphaEarth Foundations</td><td style="padding:.35vh .5vw">not released</td><td style="padding:.35vh .5vw">embeddings CC BY 4.0, fixed credit line</td><td style="padding:.35vh .5vw">yes</td><td style="padding:.35vh .5vw">none</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">TESSERA</td><td style="padding:.35vh .5vw">MIT</td><td style="padding:.35vh .5vw">embeddings CC0</td><td style="padding:.35vh .5vw">yes</td><td style="padding:.35vh .5vw">none</td></tr>
+  </table>
+  <ul class="small" style="margin-top:1vh">
+    <li>Neither Apache-2.0 nor MIT mentions weights: using them for weights is a convention. Creative Commons advises against its licences for software.</li>
+  </ul>
+  <div class="gloss">
+    <span><b>CC BY-NC</b> — credit, noncommercial uses only · <b>CC0</b> — all rights waived · <b>ODC-BY</b> — Open Data Commons, attribution</span>
+  </div>
+  <div class="foot"><span>From the models’ repositories and Hub cards, checked Nov 2026 · a breach of the OlmoEarth licence ends it automatically · the data terms and credit lines: slide 20</span></div>
+  <aside class="notes">Reference only. SatMAE is the trap: its code is noncommercial while its weights are CC BY. AlphaEarth's credit line: "The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind."</aside>
+</section>
+
+<!-- 36 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A12 · What the training cost</p>
+  <h2>A12 · Report the cost: hardware × hours at least, energy if you measured it</h2>
+  <table class="small" style="border-collapse:collapse;width:100%;font-size:clamp(13px,1.95vh,17.5px);line-height:1.34">
+    <tr style="border-bottom:1.5px solid currentColor;text-align:left"><th style="padding:.35vh .5vw">model</th><th style="padding:.35vh .5vw">as reported</th></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">OlmoEarth v1</td><td style="padding:.35vh .5vw">13,179 GPU-hours · 4,307 kWh · 1.72 t CO₂-equivalent, from the GPUs’ measured power</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">OlmoEarth v1.2</td><td style="padding:.35vh .5vw">4,548 GPU-hours · 999 kWh · 0.46 t: the same family, a quarter of the energy</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw">Prithvi-EO-2.0 · Aurora · GraphCast</td><td style="padding:.35vh .5vw">about 21,000 / 58,000 GPU-hours (300 M / 600 M) · 32 A100 × 2.5 weeks · 32 TPU v4 × 4 weeks — hardware × time only</td></tr>
+    <tr style="border-bottom:1px solid var(--hairline)"><td style="padding:.35vh .5vw"><b class="accent">this lecture’s experiment</b></td><td style="padding:.35vh .5vw"><b class="accent">409 runs: 19.3 hours on one Apple M2 Ultra</b></td></tr>
+  </table>
+  <ul class="small" style="margin-top:1vh">
+    <li>Where you run matters: the carbon of a kilowatt-hour differed 40-fold between grids (Lacoste et al. 2019, from 20 g in Quebec to 737 g in Iowa).</li>
+    <li>The famous “five cars” was a neural-architecture search; one training run of the same paper’s big Transformer was 192 pounds of CO₂ (Strubell et al. 2019). <span class="accent">Say exactly what you measured.</span></li>
+  </ul>
+  <div class="gloss">
+    <span><b>GPU-hour</b> — one GPU busy for one hour · <b>CO₂-equivalent</b> — all greenhouse gases expressed as the CO₂ that would warm the same</span>
+  </div>
+  <div class="foot"><span>Herzog et al. 2025 · Tseng et al. 2026 · Szwarcman et al. 2024 · Bodnar et al. 2025 · Lam et al. 2023 · the Hub card has a co2_eq_emissions field; none of the Earth-model cards we checked fills it</span></div>
+  <aside class="notes">Reference only. For your card: GPU type and hours for all runs, tuning and failed runs included, and where they ran (Colab region if known). Energy is a bonus; hardware × hours is the minimum every paper gives.</aside>
+</section>
+
+<!-- 37 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A13 · Read and watch</p>
+  <h2>A13 · The reading, the week’s video, three short ones</h2>
+  <ul class="small">
+    <li><b>Read:</b> Hu et al. 2021, LoRA (arXiv 2106.09685) · optional: Marsocci et al., PANGAEA (arXiv 2412.04204) · GEO-Bench-2, skim (arXiv 2511.15658)</li>
+  </ul>
+  <div style="display:flex;gap:1vw;margin-top:1.2vh;align-items:flex-start;justify-content:center">
+    <a href="https://www.youtube.com/watch?v=UVX7SYGCKkA" target="_blank" rel="noopener" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-cs224n-efficient.jpg" alt="Stanford Online video: Stanford CS224N: NLP w/ DL | Spring 2024 | Lecture 12 - Efficient Training, Shikhar Murty" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>The week’s video</b> — efficient training: mixed precision, several GPUs, LoRA · Stanford CS224N · 63 min — <span class="accent">opens on YouTube</span></p>
+    </a>
+    <a href="https://www.youtube.com/watch?v=KEv-F5UkhxU" class="yt" data-id="KEv-F5UkhxU" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-lora-coffeebreak.jpg" alt="AI Coffee Break with Letitia video: What is LoRA? Low-Rank Adaptation for finetuning LLMs EXPLAINED" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>What is LoRA?</b> · AI Coffee Break with Letitia · 8 min — <span class="accent">click to play here</span></p>
+    </a>
+    <a href="https://www.youtube.com/watch?v=XSY9JwqD-bw" class="yt" data-id="XSY9JwqD-bw" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-precipice-agarwal.jpg" alt="Rishabh video: Deep RL at the Edge of the Statistical Precipice (NeurIPS Best Paper)" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>Seeds and intervals</b>, from its first author · Rishabh Agarwal · 14 min — <span class="accent">click to play here</span></p>
+    </a>
+    <a href="https://www.youtube.com/watch?v=Zh0FfmVrKX0" class="yt" data-id="Zh0FfmVrKX0" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-hf-push-to-hub.jpg" alt="Hugging Face video: The Push to Hub API (PyTorch)" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>Push a model to the Hub</b> · Hugging Face · 5 min — <span class="accent">click to play here</span></p>
+    </a>
+  </div>
+  <div class="foot"><span>Checked 29 Nov 2026: the three short ones play here; Stanford disables embedding, so the week’s video opens on YouTube (63 min) — video summary 12 due Sun 6 Dec 23:59 · longer talks from the authors: A14</span></div>
+  <aside class="notes">Reference only. The CS224N lecture covers mixed precision with loss scaling and bfloat16, data parallelism with DDP, ZeRO and FSDP, and LoRA: the engineering half of today. Agarwal's talk is the short version of A8.</aside>
+</section>
+
+<!-- 38 -->
+
+<section class="slide xl">
+  <p class="kicker">Appendix A14 · From the authors</p>
+  <h2>A14 · Four talks by the people behind today’s methods</h2>
+  <div style="display:flex;gap:1vw;margin-top:1.2vh;align-items:flex-start;justify-content:center">
+    <a href="https://www.youtube.com/watch?v=DhRoTONcyZE" class="yt" data-id="DhRoTONcyZE" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-lora-hu.jpg" alt="Edward Hu video: What is Low-Rank Adaptation (LoRA) | explained by the inventor" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>LoRA</b>, explained by its inventor · Edward Hu · 7 min — <span class="accent">click to play here</span></p>
+    </a>
+    <a href="https://www.youtube.com/watch?v=F-2abyPk8XE" class="yt" data-id="F-2abyPk8XE" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-terramind-terratorch.jpg" alt="IEEE GRSS video: ESI   Webinar video recording 9 September An Introduction to TerraMind and Using TerraTorch" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>TerraMind</b>, then fine-tuned live in TerraTorch · IBM, for IEEE GRSS · 66 min — <span class="accent">click to play here</span></p>
+    </a>
+    <a href="https://www.youtube.com/watch?v=HHNdNhPj9F8" class="yt" data-id="HHNdNhPj9F8" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-pineau-wids.jpg" alt="WiDS Worldwide video: Building Reproducible, Reusable &amp; Robust Deep Reinforcement Learning Systems | Jöelle Pineau" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>Reproducible results</b>: the two groups of five seeds · Joelle Pineau · 18 min — <span class="accent">click to play here</span></p>
+    </a>
+    <a href="https://www.youtube.com/watch?v=FpIxYGyJBbs" class="yt" data-id="FpIxYGyJBbs" style="flex:1;max-width:23.5%;text-decoration:none;color:inherit">
+      <span class="ytbox" style="position:relative;display:block"><img src="img/yt-w12-mitchell-hf.jpg" alt="Hugging Face video: Machine Learning Experts - Margaret Mitchell" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block"><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><span style="background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:1vh 1.6vh;font-size:2.4vh;line-height:1">&#9654;</span></span></span>
+      <p class="small muted" style="margin:.5vh 0 0;font-size:clamp(13px,2.0vh,17px);line-height:1.38"><b>Model cards</b>, from their first author (from 24:23) · Margaret Mitchell · 50 min — <span class="accent">click to play here</span></p>
+    </a>
+  </div>
+  <div class="foot"><span>All embed (checked 29 Nov 2026) · more: geospatial LoRA at CVPR 2024, Linus Scheibenreif (5 min, youtu.be/SwmF-m5IBEw) · TerraTorch in Colab (18 min, youtu.be/LNKovSef5lU) · mixed precision, Lightning AI (6 min, youtu.be/3SK_tFAcUP8) · managing a Hub repository (8 min, youtu.be/9yY3RB_GSPM)</span></div>
+  <aside class="notes">Reference only. The TerraMind webinar shows a frozen backbone against full fine-tuning in TerraTorch, the toolkit of A6. The Mitchell interview is long; the model-card story starts at 24:23.</aside>
+</section>
+
+
+</body>
+</html>
